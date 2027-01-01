@@ -26,4 +26,5 @@ namespace FcEngine::Core
 	MeshData CreateCylinderMesh(uint32_t slices = 48);
 	MeshData CreateTorusMesh(uint32_t majorSegments = 48, uint32_t minorSegments = 16);
 	MeshData CreateFloorMesh(float halfExtent = 18.0f, float floorHeight = -1.15f);
+	std::vector<MeshData> CreateBuiltinMeshes();
 }

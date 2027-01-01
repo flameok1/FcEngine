@@ -4,7 +4,6 @@
 #include "../RendererFactory.h"
 #include <imgui.h>
 #include <imgui_impl_metal.h>
-#include <array>
 #include <vector>
 
 namespace
@@ -66,7 +65,8 @@ bool MetalSceneRenderer::InitializeDevice(id<MTLDevice> device)
     vd.attributes[1].format=MTLVertexFormatFloat3; vd.attributes[1].offset=offsetof(Vertex,normal); vd.attributes[1].bufferIndex=0; vd.layouts[0].stride=sizeof(Vertex); desc.vertexDescriptor=vd;
     m_pipeline=[device newRenderPipelineStateWithDescriptor:desc error:&error]; if(!m_pipeline){ NSLog(@"Metal pipeline creation failed: %@",error); return false; }
     MTLDepthStencilDescriptor* ds=[MTLDepthStencilDescriptor new]; ds.depthCompareFunction=MTLCompareFunctionLess; ds.depthWriteEnabled=YES; m_depthState=[device newDepthStencilStateWithDescriptor:ds];
-    std::array<FcEngine::Core::MeshData,5> data; data[0]=FcEngine::Core::CreateCubeMesh(); data[1]=FcEngine::Core::CreateSphereMesh(); data[2]=FcEngine::Core::CreateCylinderMesh(); data[3]=FcEngine::Core::CreateFloorMesh(); data[4]=FcEngine::Core::CreateTorusMesh();
+    const auto data=FcEngine::Core::CreateBuiltinMeshes();
+    m_meshes.resize(data.size()); m_vertexCounts.resize(data.size());
     for(size_t i=0;i<data.size();++i){ std::vector<Vertex> verts; if(data[i].indices.empty()){ verts.reserve(data[i].vertices.size()); for(const auto& v:data[i].vertices) verts.push_back({v.position,v.normal}); }else{ verts.reserve(data[i].indices.size()); for(auto index:data[i].indices) verts.push_back({data[i].vertices[index].position,data[i].vertices[index].normal}); } if(verts.empty()){ NSLog(@"Metal renderer: mesh %zu has no vertices",i);return false;} m_vertexCounts[i]=verts.size(); m_meshes[i]=[device newBufferWithBytes:verts.data() length:verts.size()*sizeof(Vertex) options:MTLResourceStorageModeShared]; if(!m_meshes[i]){ NSLog(@"Metal renderer: failed to create mesh buffer %zu (%zu bytes)",i,verts.size()*sizeof(Vertex)); return false; } }
     return true;
 }
@@ -115,7 +115,7 @@ void MetalSceneRenderer::RenderScene(const FcEngine::Core::Scene& scene,const Fc
     Uniforms u{}; u.key=scene.keyLightDirectionIntensity; u.keyColor=scene.keyLightColor; u.fill=scene.fillLightDirectionIntensity; u.fillColor=scene.fillLightColor;
     std::vector<FcEngine::Core::PointLight> lights; scene.CollectPointLights(lights,sceneTime);
     for(size_t i=0;i<3;++i){ if(i<lights.size()){const auto& l=lights[i];u.pointPosition[i]={l.position.x,l.position.y,l.position.z,l.intensity};u.pointColor[i]={l.color.x,l.color.y,l.color.z,l.radius};}else{u.pointPosition[i]={0,0,0,0};u.pointColor[i]={0,0,0,1};} }
-    for(const auto& item:queue.items){ size_t idx=(size_t)item.model; if(idx>=5||!m_meshes[idx])continue; u.world=item.world; u.mvp=FMath::Multiply(item.world,vp); u.tint=item.tint; [enc setVertexBuffer:m_meshes[idx] offset:0 atIndex:0]; [enc setVertexBytes:&u length:sizeof(u) atIndex:1]; [enc setFragmentBytes:&u length:sizeof(u) atIndex:1]; [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:m_vertexCounts[idx]]; }
+    for(const auto& item:queue.items){ size_t idx=(size_t)item.model; if(idx>=m_meshes.size()||!m_meshes[idx])continue; u.world=item.world; u.mvp=FMath::Multiply(item.world,vp); u.tint=item.tint; [enc setVertexBuffer:m_meshes[idx] offset:0 atIndex:0]; [enc setVertexBytes:&u length:sizeof(u) atIndex:1]; [enc setFragmentBytes:&u length:sizeof(u) atIndex:1]; [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:m_vertexCounts[idx]]; }
     [enc endEncoding]; [cb commit]; [cb waitUntilCompleted];
 }
 

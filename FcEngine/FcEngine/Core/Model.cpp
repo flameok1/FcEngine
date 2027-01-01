@@ -218,4 +218,16 @@ namespace FcEngine::Core
 		};
 		return mesh;
 	}
+
+	std::vector<MeshData> CreateBuiltinMeshes()
+	{
+		// Keep this order aligned with ModelId in Scene.h.
+		return {
+			CreateCubeMesh(),
+			CreateSphereMesh(),
+			CreateCylinderMesh(),
+			CreateFloorMesh(),
+			CreateTorusMesh()
+		};
+	}
 }

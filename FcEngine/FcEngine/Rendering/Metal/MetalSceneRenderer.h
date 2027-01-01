@@ -5,6 +5,7 @@
 #include "../../Core/Scene.h"
 #include "../IRenderer.h"
 #import <QuartzCore/CAMetalLayer.h>
+#include <vector>
 
 class MetalSceneRenderer final : public FcEngine::Rendering::IRenderer
 {
@@ -40,8 +41,8 @@ private:
     MTLRenderPassDescriptor* m_presentPass = nil;
     id<MTLCommandBuffer> m_presentCommandBuffer = nil;
     id<MTLRenderCommandEncoder> m_presentEncoder = nil;
-    id<MTLBuffer> m_meshes[5] = {};
-    NSUInteger m_vertexCounts[5] = {};
+    std::vector<id<MTLBuffer>> m_meshes;
+    std::vector<NSUInteger> m_vertexCounts;
     uint32_t m_width = 1;
     uint32_t m_height = 1;
     uint32_t m_windowWidth = 1;
