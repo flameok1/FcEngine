@@ -1,0 +1,69 @@
+#include "EditorUI.h"
+
+#include <imgui.h>
+#include <cfloat>
+
+namespace FcEditor
+{
+    bool DrawEditorUI(const EditorFrameInfo& frame)
+    {
+        ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);
+
+        bool allowCameraControl = false;
+        ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(920.0f, 750.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(240.0f, 180.0f), ImVec2(FLT_MAX, FLT_MAX));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::Begin("Scene View");
+        const ImVec2 avail = ImGui::GetContentRegionAvail();
+        if (frame.resizeViewport && avail.x >= 1.0f && avail.y >= 1.0f)
+            frame.resizeViewport(static_cast<uint32_t>(avail.x), static_cast<uint32_t>(avail.y));
+        if (frame.sceneRendererAvailable && frame.viewportTextureToken != 0 && avail.x >= 1.0f && avail.y >= 1.0f)
+            ImGui::Image((ImTextureID)frame.viewportTextureToken, avail);
+        else
+            ImGui::TextUnformatted("Scene renderer placeholder");
+        allowCameraControl = ImGui::IsWindowHovered() &&
+            (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsWindowFocused());
+        ImGui::End();
+        ImGui::PopStyleVar();
+
+        ImGui::Begin("Hierarchy");
+        ImGui::TextUnformatted("Default Scene");
+        ImGui::BulletText("Camera");
+        ImGui::BulletText("Scene objects");
+        ImGui::End();
+
+        ImGui::Begin("Inspector");
+        ImGui::TextUnformatted("Select an object in Hierarchy");
+        ImGui::End();
+
+        ImGui::Begin("Toolbar");
+        if (frame.isPlaying)
+        {
+            if (ImGui::Button(*frame.isPlaying ? "Stop" : "Play"))
+                *frame.isPlaying = !*frame.isPlaying;
+            ImGui::SameLine();
+            ImGui::Text("Mode: %s", *frame.isPlaying ? "Play" : "Edit");
+        }
+        ImGui::End();
+
+        ImGui::Begin("Console");
+        ImGui::TextUnformatted("Editor ready");
+        ImGui::End();
+
+        ImGui::Begin("FcEngine Status");
+        ImGui::Text("Backend: %s", frame.backendName);
+        ImGui::Text("Device: %s", frame.deviceName);
+        ImGui::Text("Rendering: %s", frame.supportsRayTracing ? "Ray Tracing" : "Rasterization");
+        if (frame.rayTracingActive)
+        {
+            ImGui::BeginDisabled(!frame.supportsRayTracing || (frame.isPlaying && !*frame.isPlaying));
+            ImGui::Checkbox("Ray Tracing", frame.rayTracingActive);
+            ImGui::EndDisabled();
+        }
+        ImGui::Text("Viewport: %ux%u", frame.viewportWidth, frame.viewportHeight);
+        ImGui::Text("FPS: %.1f", frame.fps);
+        ImGui::End();
+        return allowCameraControl;
+    }
+}

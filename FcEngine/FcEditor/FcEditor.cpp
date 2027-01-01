@@ -11,6 +11,5 @@ int WINAPI wWinMain(
 		hInstance,
 		L"FcEditor",
 		L"FcEditorWindowClass",
-		nCmdShow,
-		FcEngine::RenderBackend::DirectX12);
+		nCmdShow);
 }

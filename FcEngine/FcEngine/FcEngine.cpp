@@ -1,9 +1,10 @@
 #include "FcEngine.h"
-#include "Dx/Camera.h"
-#include "Dx/Dx12Core.h"
-#include "Dx/IRenderBackend.h"
-#include "Dx/RenderSettings.h"
-#include "Dx/Scene.h"
+#include "Core/Camera.h"
+#include "Rendering/IRenderer.h"
+#include "Rendering/RendererFactory.h"
+#include "Rendering/RenderSettings.h"
+#include "Core/Scene.h"
+#include "../FcEditor/EditorUI.h"
 
 #include <imgui.h>
 #include <imgui_impl_win32.h>
@@ -24,22 +25,14 @@ namespace FcEngine
         HINSTANCE hInstance,
         const WCHAR* pTitle,
         const WCHAR* pWindowClass,
-        int nCmdShow,
-        RenderBackend backend)
+        int nCmdShow)
     {
-        if (backend != RenderBackend::DirectX12)
-        {
-            MessageBoxW(nullptr, L"The selected rendering backend is not implemented.",
-                pTitle, MB_OK | MB_ICONERROR);
-            return static_cast<int>(E_NOTIMPL);
-        }
-
         if (!_app->Init(hInstance, pTitle, pWindowClass, nCmdShow))
         {
             return FALSE;
         }
 
-        std::unique_ptr<FDX::IRenderBackend> renderer = std::make_unique<FDX::Dx12Core>();
+        std::unique_ptr<Rendering::IRenderer> renderer = Rendering::CreateRenderer();
         uint32_t initialWidth = 1280;
         uint32_t initialHeight = 800;
         _app->GetClientSize(initialWidth, initialHeight);
@@ -73,10 +66,10 @@ namespace FcEngine
             renderer->Resize(width, height);
         });
 
-        FDX::Scene scene = FDX::CreateDefaultScene();
-        FDX::Camera camera;
-        FDX::RenderSettings renderSettings;
-        const FDX::BackendCapabilities capabilities = renderer->GetCapabilities();
+        Core::Scene scene = Core::CreateDefaultScene();
+        Core::Camera camera;
+        Rendering::RenderSettings renderSettings;
+        const Rendering::BackendCapabilities capabilities = renderer->GetCapabilities();
         renderSettings.rayTracingSupported = capabilities.supportsRayTracing;
         renderSettings.SyncMode(false);
 
@@ -104,59 +97,30 @@ namespace FcEngine
             ImGui_ImplWin32_NewFrame();
             ImGui::NewFrame();
 
-            ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);
-
-            bool allowCameraControl = false;
-            ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(920.0f, 750.0f), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSizeConstraints(ImVec2(240.0f, 180.0f), ImVec2(FLT_MAX, FLT_MAX));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-            ImGui::Begin("Scene View");
+            const bool wasPlaying = renderSettings.mode == Rendering::EngineMode::Play;
+            bool isPlaying = wasPlaying;
+            FcEditor::EditorFrameInfo editorFrame;
+            editorFrame.backendName = capabilities.backendName.c_str();
+            editorFrame.deviceName = capabilities.deviceName.c_str();
+            editorFrame.supportsRayTracing = capabilities.supportsRayTracing;
+            editorFrame.rayTracingActive = &renderSettings.rayTracingActive;
+            editorFrame.isPlaying = &isPlaying;
+            const Rendering::ViewportImageHandle viewportImage = renderer->GetViewportTextureHandle();
+            editorFrame.viewportTextureToken = viewportImage.token;
+            editorFrame.viewportWidth = renderer->GetViewportWidth();
+            editorFrame.viewportHeight = renderer->GetViewportHeight();
+            editorFrame.fps = ImGui::GetIO().Framerate;
+            editorFrame.sceneRendererAvailable = true;
+            editorFrame.resizeViewport = [&](uint32_t width, uint32_t height)
             {
-                const ImVec2 avail = ImGui::GetContentRegionAvail();
-                if (avail.x >= 1.0f && avail.y >= 1.0f)
-                {
-                    renderer->ResizeViewport(
-                        static_cast<uint32_t>(avail.x),
-                        static_cast<uint32_t>(avail.y));
-                    if (void* viewportHandle = renderer->GetViewportTextureHandle())
-                    {
-                        ImGui::Image(reinterpret_cast<ImTextureID>(viewportHandle), avail);
-                    }
-                }
-                allowCameraControl = ImGui::IsWindowHovered() && (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsWindowFocused());
-            }
-            ImGui::End();
-            ImGui::PopStyleVar();
-
-            ImGui::SetNextWindowPos(ImVec2(952.0f, 16.0f), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(310.0f, 240.0f), ImGuiCond_FirstUseEver);
-            ImGui::Begin("FcEngine Status");
+                renderer->ResizeViewport(width, height);
+            };
+            const bool allowCameraControl = FcEditor::DrawEditorUI(editorFrame);
+            if (isPlaying != wasPlaying)
             {
-                ImGui::Text("Backend: %s", capabilities.backendName.c_str());
-                ImGui::Text("Device: %s", capabilities.deviceName.c_str());
-                ImGui::Text("DXR Supported: %s", capabilities.supportsRayTracing ? "Yes" : "No");
-                ImGui::Separator();
-
-                const bool isPlaying = (renderSettings.mode == FDX::EngineMode::Play);
-                if (ImGui::Button(isPlaying ? "Stop" : "Play"))
-                {
-                    renderSettings.mode = isPlaying ? FDX::EngineMode::Edit : FDX::EngineMode::Play;
-                    renderSettings.SyncMode(true);
-                }
-                ImGui::SameLine();
-                ImGui::Text("Mode: %s", isPlaying ? "Play" : "Edit");
-
-                ImGui::BeginDisabled(!renderSettings.rayTracingSupported || renderSettings.mode == FDX::EngineMode::Edit);
-                ImGui::Checkbox("Ray Tracing", &renderSettings.rayTracingActive);
-                ImGui::EndDisabled();
-
-                ImGui::Text("Viewport: %ux%u", renderer->GetViewportWidth(), renderer->GetViewportHeight());
-                ImGui::Text("FPS: %.1f (%.2f ms)",
-                    ImGui::GetIO().Framerate,
-                    1000.0f / (std::max)(ImGui::GetIO().Framerate, 1.0f));
+                renderSettings.mode = isPlaying ? Rendering::EngineMode::Play : Rendering::EngineMode::Edit;
+                renderSettings.SyncMode(true);
             }
-            ImGui::End();
 
             const InputState input = _app->PollInputState(allowCameraControl);
             camera.Update(input, deltaSeconds);
