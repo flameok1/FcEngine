@@ -37,6 +37,9 @@ namespace FcEngine::Rendering::Dx12
 		ComPtr<ID3D12Resource> vertexBuffer;
 		D3D12_VERTEX_BUFFER_VIEW vertexBufferView = {};
 		UINT vertexCount = 0;
+		UINT rayVertexOffset = 0;
+		std::vector<Core::SceneVertex> cpuVertices;
+		ComPtr<ID3D12Resource> bottomLevelAS;
 	};
 
 	/// <summary>
@@ -92,6 +95,10 @@ namespace FcEngine::Rendering::Dx12
 		void UploadMesh(const Core::MeshData& mesh, Dx12Model& outModel);
 		void CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer);
 		void TransitionViewportResource(D3D12_RESOURCE_STATES targetState);
+		bool InitializeRayTracing();
+		void BuildRayTracingScene(const Core::RenderQueue& renderQueue, const Core::Camera& camera);
+		void DispatchRayTracing();
+		void ReleaseRayTracing();
 
 		void GetHardwareAdapter(
 			_In_ IDXGIFactory1* pFactory,
@@ -110,6 +117,23 @@ namespace FcEngine::Rendering::Dx12
 		ComPtr<ID3D12RootSignature> m_sceneRootSignature;
 		ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
 		ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+		ComPtr<ID3D12Device5> m_dxrDevice;
+		ComPtr<ID3D12GraphicsCommandList4> m_dxrCommandList;
+		ComPtr<ID3D12RootSignature> m_dxrGlobalRootSignature;
+		ComPtr<ID3D12RootSignature> m_dxrLocalRootSignature;
+		ComPtr<ID3D12StateObject> m_dxrStateObject;
+		ComPtr<ID3D12StateObjectProperties> m_dxrStateProperties;
+		ComPtr<ID3D12Resource> m_raytracingVertexBuffer;
+		ComPtr<ID3D12Resource> m_raytracingItemBuffer;
+		ComPtr<ID3D12Resource> m_raytracingFrameBuffer;
+		ComPtr<ID3D12Resource> m_tlas;
+		ComPtr<ID3D12Resource> m_tlasScratch;
+		ComPtr<ID3D12Resource> m_instanceDescs;
+		ComPtr<ID3D12Resource> m_shaderBindingTable;
+		UINT64 m_sbtRayGenSize = 0;
+		UINT64 m_sbtMissSize = 0;
+		UINT64 m_sbtHitSize = 0;
+		UINT m_maxRayInstances = 0;
 
 		// Offscreen viewport render target (shared for Rasterization RTV & DXR UAV)
 		ComPtr<ID3D12Resource> m_viewportColorTexture;
