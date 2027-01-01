@@ -1,0 +1,42 @@
+#pragma once
+#include "../targetver.h"
+#define WIN32_LEAN_AND_MEAN             // 從 Windows 標頭排除不常使用的項目
+// Windows 標頭檔
+#include <windows.h>
+// C 執行階段標頭檔
+#include <stdlib.h>
+#include <malloc.h>
+#include <memory.h>
+#include <tchar.h>
+#include <string>
+#include <functional>
+
+
+namespace FWin
+{
+
+	class FWin32App
+	{
+    public:
+        FWin32App();
+
+    private:
+
+		HINSTANCE _hInst;                                // 目前執行個體
+        HWND _hWnd;
+
+        std::wstring sTitle;
+        std::wstring sWindowClass;
+
+
+    public:
+        bool Init(HINSTANCE hInstance, const WCHAR* pTitle, const WCHAR* pWindowClass, int nCmdShow);
+
+        int UpdateLoop(const std::function<void()>& onFrame);
+
+        HWND GetWnd();
+
+    private:
+        static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
+	};
+}
