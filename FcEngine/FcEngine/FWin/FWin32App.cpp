@@ -95,6 +95,57 @@ namespace FWin
         return _hWnd;
     }
 
+    bool FWin32App::GetClientSize(uint32_t& width, uint32_t& height) const
+    {
+        RECT clientRect = {};
+        if (!_hWnd || !GetClientRect(_hWnd, &clientRect))
+        {
+            return false;
+        }
+        width = static_cast<uint32_t>(clientRect.right - clientRect.left);
+        height = static_cast<uint32_t>(clientRect.bottom - clientRect.top);
+        return true;
+    }
+
+    FcEngine::InputState FWin32App::PollInputState(bool allowCameraControl)
+    {
+        FcEngine::InputState input;
+        input.allowCameraControl = allowCameraControl && (GetForegroundWindow() == _hWnd);
+        if (!input.allowCameraControl)
+        {
+            _hasMousePosition = false;
+            return input;
+        }
+
+        input.rightMouseDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        if (input.rightMouseDown)
+        {
+            POINT mousePosition = {};
+            if (GetCursorPos(&mousePosition) && ScreenToClient(_hWnd, &mousePosition))
+            {
+                if (_hasMousePosition)
+                {
+                    input.mouseDeltaX = static_cast<float>(mousePosition.x - _previousMousePosition.x);
+                    input.mouseDeltaY = static_cast<float>(mousePosition.y - _previousMousePosition.y);
+                }
+                _previousMousePosition = mousePosition;
+                _hasMousePosition = true;
+            }
+        }
+        else
+        {
+            _hasMousePosition = false;
+        }
+
+        input.forward = (GetAsyncKeyState('W') & 0x8000) != 0;
+        input.backward = (GetAsyncKeyState('S') & 0x8000) != 0;
+        input.left = (GetAsyncKeyState('A') & 0x8000) != 0;
+        input.right = (GetAsyncKeyState('D') & 0x8000) != 0;
+        input.up = (GetAsyncKeyState('E') & 0x8000) != 0;
+        input.down = (GetAsyncKeyState('Q') & 0x8000) != 0;
+        return input;
+    }
+
     LRESULT CALLBACK FWin32App::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
         if (ImGui_ImplWin32_WndProcHandler(hWnd, message, wParam, lParam))

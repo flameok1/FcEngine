@@ -1,40 +1,33 @@
 #include "Dx12Core.h"
 #include <imgui.h>
-#include <imgui_impl_win32.h>
 #include <imgui_impl_dx12.h>
-#include <windows.h>
 #include <algorithm>
-#include <fstream>
-#include <sstream>
-#include <vector>
+#include <cstdio>
 
 using namespace DirectX;
 
 namespace
 {
-    struct SceneVertex
-    {
-        XMFLOAT3 position;
-        XMFLOAT4 color;
-        XMFLOAT3 normal;
-    };
-
-    HRESULT ReadShaderFile(const wchar_t* fileName, std::vector<char>& bytes)
+    std::wstring GetExecutableDirectory()
     {
         wchar_t modulePath[MAX_PATH];
         GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
-        std::wstring fullPath(modulePath);
-        const size_t separator = fullPath.find_last_of(L"\\/");
+        std::wstring path(modulePath);
+        const size_t separator = path.find_last_of(L"\\/");
         if (separator != std::wstring::npos)
         {
-            fullPath.resize(separator + 1);
+            path.resize(separator + 1);
         }
         else
         {
-            fullPath.clear();
+            path.clear();
         }
-        fullPath += fileName;
+        return path;
+    }
 
+    HRESULT ReadShaderFile(const wchar_t* fileName, std::vector<char>& bytes)
+    {
+        const std::wstring fullPath = GetExecutableDirectory() + fileName;
         FILE* file = nullptr;
         if (_wfopen_s(&file, fullPath.c_str(), L"rb") != 0 || file == nullptr)
         {
@@ -60,34 +53,101 @@ namespace
         return S_OK;
     }
 
-    std::wstring GetExecutableDirectory()
+    std::string WideToUtf8(const wchar_t* text)
     {
-        wchar_t modulePath[MAX_PATH];
-        GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
-        std::wstring path(modulePath);
-        const size_t separator = path.find_last_of(L"\\/");
-        if (separator != std::wstring::npos)
+        if (!text || *text == L'\0')
         {
-            path.resize(separator + 1);
+            return {};
         }
-        else
+        const int sizeNeeded = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+        if (sizeNeeded <= 1)
         {
-            path.clear();
+            return {};
         }
-        return path;
+        std::string result(static_cast<size_t>(sizeNeeded - 1), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), sizeNeeded, nullptr, nullptr);
+        return result;
     }
 }
 
 namespace FDX
 {
-    Dx12Core::Dx12Core(UINT width, UINT height, std::wstring name, HWND wnd)
-        : DxCoreBase(width, height, name, wnd),
-          m_fenceValue(0),
-          m_fenceEvent(nullptr)
+    Dx12Core::Dx12Core()
+        : DxCoreBase(1280, 800, L"DX12 Render Scene", nullptr)
     {
+        m_capabilities.backendName = "DirectX 12";
     }
 
-    HRESULT Dx12Core::InitDevice()
+    Dx12Core::~Dx12Core()
+    {
+        Shutdown();
+    }
+
+    bool Dx12Core::Initialize(void* nativeWindowHandle, uint32_t width, uint32_t height)
+    {
+        _hWnd = static_cast<HWND>(nativeWindowHandle);
+        _width = (std::max)(width, 1u);
+        _height = (std::max)(height, 1u);
+        _aspectRatio = static_cast<float>(_width) / static_cast<float>(_height);
+
+        try
+        {
+            InitDevice();
+            CreateDescriptorHeaps();
+            CreateSwapChainRenderTargetViews();
+            InitPipelineAndModels();
+            CreateViewportResources(_width, _height);
+            return true;
+        }
+        catch (...)
+        {
+            Shutdown();
+            return false;
+        }
+    }
+
+    void Dx12Core::Shutdown()
+    {
+        WaitForGpu();
+
+        if (m_mappedLightConstants != nullptr && m_lightConstantsBuffer)
+        {
+            m_lightConstantsBuffer->Unmap(0, nullptr);
+            m_mappedLightConstants = nullptr;
+        }
+
+        ShutdownImGuiBackend();
+
+        m_models.clear();
+        m_depthStencil.Reset();
+        m_viewportColorTexture.Reset();
+        m_lightConstantsBuffer.Reset();
+        m_pipelineState.Reset();
+        m_sceneRootSignature.Reset();
+        m_srvHeap.Reset();
+        m_dsvHeap.Reset();
+        _rtvHeap.Reset();
+
+        for (UINT i = 0; i < FrameCount; ++i)
+        {
+            _renderTargets[i].Reset();
+            _commandAllocators[i].Reset();
+        }
+
+        m_commandList.Reset();
+        m_fence.Reset();
+        _swapChain.Reset();
+        _commandQueue.Reset();
+        _device.Reset();
+
+        if (m_fenceEvent)
+        {
+            CloseHandle(m_fenceEvent);
+            m_fenceEvent = nullptr;
+        }
+    }
+
+    void Dx12Core::InitDevice()
     {
         UINT dxgiFactoryFlags = 0;
 #if defined(_DEBUG)
@@ -102,45 +162,45 @@ namespace FDX
 #endif
 
         ComPtr<IDXGIFactory4> factory;
-        HRESULT hr;
-        if (FAILED(hr = CreateDXGIFactory2(dxgiFactoryFlags, IID_PPV_ARGS(&factory))))
-        {
-            return hr;
-        }
+        ThrowIfFailed(CreateDXGIFactory2(dxgiFactoryFlags, IID_PPV_ARGS(&factory)));
 
         if (_useWarpDevice)
         {
             ComPtr<IDXGIAdapter> warpAdapter;
-            if (FAILED(hr = factory->EnumWarpAdapter(IID_PPV_ARGS(&warpAdapter))))
-            {
-                return hr;
-            }
-            if (FAILED(hr = D3D12CreateDevice(warpAdapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&_device))))
-            {
-                return hr;
-            }
+            ThrowIfFailed(factory->EnumWarpAdapter(IID_PPV_ARGS(&warpAdapter)));
+            ThrowIfFailed(D3D12CreateDevice(warpAdapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&_device)));
+            m_capabilities.deviceName = "Microsoft Basic Render Driver (WARP)";
         }
         else
         {
             ComPtr<IDXGIAdapter1> hardwareAdapter;
             GetHardwareAdapter(factory.Get(), &hardwareAdapter, true);
-            if (hardwareAdapter == nullptr)
+            if (!hardwareAdapter)
             {
-                return E_NOINTERFACE;
+                ThrowIfFailed(E_NOINTERFACE);
             }
-            if (FAILED(hr = D3D12CreateDevice(hardwareAdapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&_device))))
+            DXGI_ADAPTER_DESC1 desc = {};
+            ThrowIfFailed(hardwareAdapter->GetDesc1(&desc));
+            m_capabilities.deviceName = WideToUtf8(desc.Description);
+            ThrowIfFailed(D3D12CreateDevice(hardwareAdapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&_device)));
+        }
+
+        // Probe DXR capability for RenderSettings / Capabilities reporting
+        m_capabilities.supportsRayTracing = false;
+        ComPtr<ID3D12Device5> dxrDevice;
+        if (SUCCEEDED(_device.As(&dxrDevice)))
+        {
+            D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {};
+            if (SUCCEEDED(dxrDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof(options5))))
             {
-                return hr;
+                m_capabilities.supportsRayTracing = (options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0);
             }
         }
 
         D3D12_COMMAND_QUEUE_DESC queueDesc = {};
         queueDesc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
         queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        if (FAILED(hr = _device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&_commandQueue))))
-        {
-            return hr;
-        }
+        ThrowIfFailed(_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&_commandQueue)));
 
         DXGI_SWAP_CHAIN_DESC1 swapChainDesc = {};
         swapChainDesc.BufferCount = FrameCount;
@@ -152,427 +212,129 @@ namespace FDX
         swapChainDesc.SampleDesc.Count = 1;
 
         ComPtr<IDXGISwapChain1> swapChain;
-        if (FAILED(hr = factory->CreateSwapChainForHwnd(
+        ThrowIfFailed(factory->CreateSwapChainForHwnd(
             _commandQueue.Get(),
             _hWnd,
             &swapChainDesc,
             nullptr,
             nullptr,
-            &swapChain)))
-        {
-            return hr;
-        }
-        if (FAILED(hr = factory->MakeWindowAssociation(_hWnd, DXGI_MWA_NO_ALT_ENTER)))
-        {
-            return hr;
-        }
-        if (FAILED(hr = swapChain.As(&_swapChain)))
-        {
-            return hr;
-        }
+            &swapChain));
+        ThrowIfFailed(factory->MakeWindowAssociation(_hWnd, DXGI_MWA_NO_ALT_ENTER));
+        ThrowIfFailed(swapChain.As(&_swapChain));
         _frameIndex = _swapChain->GetCurrentBackBufferIndex();
-
-        D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc = {};
-        rtvHeapDesc.NumDescriptors = FrameCount;
-        rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        rtvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        if (FAILED(hr = _device->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(&_rtvHeap))))
-        {
-            return hr;
-        }
-        _rtvDescriptorSize = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-
-        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(_rtvHeap->GetCPUDescriptorHandleForHeapStart());
-        for (UINT n = 0; n < FrameCount; n++)
-        {
-            if (FAILED(hr = _swapChain->GetBuffer(n, IID_PPV_ARGS(&_renderTargets[n]))))
-            {
-                return hr;
-            }
-            _device->CreateRenderTargetView(_renderTargets[n].Get(), nullptr, rtvHandle);
-            rtvHandle.Offset(1, _rtvDescriptorSize);
-        }
 
         for (UINT n = 0; n < FrameCount; ++n)
         {
-            if (FAILED(hr = _device->CreateCommandAllocator(
+            ThrowIfFailed(_device->CreateCommandAllocator(
                 D3D12_COMMAND_LIST_TYPE_DIRECT,
-                IID_PPV_ARGS(&_commandAllocators[n]))))
-            {
-                return hr;
-            }
+                IID_PPV_ARGS(&_commandAllocators[n])));
         }
-        if (FAILED(hr = _device->CreateCommandList(
+        ThrowIfFailed(_device->CreateCommandList(
             0,
             D3D12_COMMAND_LIST_TYPE_DIRECT,
             _commandAllocators[_frameIndex].Get(),
             nullptr,
-            IID_PPV_ARGS(&m_commandList))))
-        {
-            return hr;
-        }
-        if (FAILED(hr = m_commandList->Close()))
-        {
-            return hr;
-        }
-        if (FAILED(hr = _device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence))))
-        {
-            return hr;
-        }
+            IID_PPV_ARGS(&m_commandList)));
+        ThrowIfFailed(m_commandList->Close());
+
+        ThrowIfFailed(_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)));
         m_fenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
         if (m_fenceEvent == nullptr)
         {
-            return HRESULT_FROM_WIN32(GetLastError());
+            ThrowIfFailed(HRESULT_FROM_WIN32(GetLastError()));
         }
-        return InitScene();
     }
 
-    HRESULT Dx12Core::CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer)
+    void Dx12Core::CreateDescriptorHeaps()
+    {
+        // RTV Heap: SwapChain backbuffers [0..FrameCount-1] + Offscreen viewport [FrameCount]
+        D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc = {};
+        rtvHeapDesc.NumDescriptors = FrameCount + 1;
+        rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        rtvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        ThrowIfFailed(_device->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(&_rtvHeap)));
+        _rtvDescriptorSize = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+
+        // DSV Heap: Offscreen viewport depth stencil
+        D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc = {};
+        dsvHeapDesc.NumDescriptors = 1;
+        dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+        dsvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        ThrowIfFailed(_device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_dsvHeap)));
+
+        // Shader-visible CBV/SRV/UAV Heap: [0] Viewport SRV, [1] Viewport UAV, [2..15] reserved, [16..63] ImGui
+        D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
+        srvHeapDesc.NumDescriptors = kTotalSrvDescriptors;
+        srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        ThrowIfFailed(_device->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&m_srvHeap)));
+        m_srvDescriptorSize = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        m_nextSrvIndex = kImGuiSrvStartIndex;
+        m_freeSrvIndices.clear();
+    }
+
+    void Dx12Core::CreateSwapChainRenderTargetViews()
+    {
+        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(_rtvHeap->GetCPUDescriptorHandleForHeapStart());
+        for (UINT n = 0; n < FrameCount; ++n)
+        {
+            ThrowIfFailed(_swapChain->GetBuffer(n, IID_PPV_ARGS(&_renderTargets[n])));
+            _device->CreateRenderTargetView(_renderTargets[n].Get(), nullptr, rtvHandle);
+            rtvHandle.Offset(1, _rtvDescriptorSize);
+        }
+    }
+
+    void Dx12Core::CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer)
     {
         D3D12_HEAP_PROPERTIES heapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
         D3D12_RESOURCE_DESC resourceDesc = CD3DX12_RESOURCE_DESC::Buffer(size);
-        HRESULT hr = _device->CreateCommittedResource(
+        ThrowIfFailed(_device->CreateCommittedResource(
             &heapProperties,
             D3D12_HEAP_FLAG_NONE,
             &resourceDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr,
-            IID_PPV_ARGS(&buffer));
-        if (FAILED(hr))
-        {
-            return hr;
-        }
+            IID_PPV_ARGS(&buffer)));
 
         void* mappedData = nullptr;
         D3D12_RANGE readRange = {};
-        if (FAILED(hr = buffer->Map(0, &readRange, &mappedData)))
-        {
-            return hr;
-        }
+        ThrowIfFailed(buffer->Map(0, &readRange, &mappedData));
         memcpy(mappedData, data, size);
         buffer->Unmap(0, nullptr);
-        return S_OK;
     }
 
-    HRESULT Dx12Core::LoadObjModel(const wchar_t* fileName, const XMFLOAT4& color, Model& model)
+    void Dx12Core::UploadMesh(const MeshData& mesh, Dx12Model& outModel)
     {
-        std::wstring fullPath = GetExecutableDirectory() + L"Assets\\Models\\" + fileName;
-        std::ifstream file(fullPath);
-        if (!file)
+        if (mesh.vertices.empty())
         {
-            return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+            ThrowIfFailed(E_INVALIDARG);
         }
-
-        std::vector<XMFLOAT3> positions;
-        std::vector<XMFLOAT3> facePositions;
-        std::string line;
-        while (std::getline(file, line))
-        {
-            std::istringstream stream(line);
-            std::string prefix;
-            stream >> prefix;
-            if (prefix == "v")
-            {
-                float x, y, z;
-                stream >> x >> y >> z;
-                positions.push_back({ x, y, z });
-            }
-            else if (prefix == "f")
-            {
-                std::vector<UINT> indices;
-                std::string faceIndex;
-                while (stream >> faceIndex)
-                {
-                    const size_t slash = faceIndex.find('/');
-                    const std::string positionIndex =
-                        slash == std::string::npos ? faceIndex : faceIndex.substr(0, slash);
-                    const int index = std::stoi(positionIndex);
-                    indices.push_back(index > 0
-                        ? static_cast<UINT>(index - 1)
-                        : static_cast<UINT>(positions.size() + index));
-                }
-                if (indices.size() >= 3)
-                {
-                    for (size_t i = 1; i + 1 < indices.size(); ++i)
-                    {
-                        facePositions.push_back(positions[indices[0]]);
-                        facePositions.push_back(positions[indices[i]]);
-                        facePositions.push_back(positions[indices[i + 1]]);
-                    }
-                }
-            }
-        }
-
-        std::vector<SceneVertex> vertices;
-        vertices.reserve(facePositions.size());
-        for (size_t i = 0; i + 2 < facePositions.size(); i += 3)
-        {
-            XMVECTOR a = XMLoadFloat3(&facePositions[i]);
-            XMVECTOR b = XMLoadFloat3(&facePositions[i + 1]);
-            XMVECTOR c = XMLoadFloat3(&facePositions[i + 2]);
-            XMVECTOR faceNormal = XMVectorNegate(XMVector3Normalize(XMVector3Cross(
-                XMVectorSubtract(b, a),
-                XMVectorSubtract(c, a))));
-
-            XMFLOAT3 faceNormalFloat;
-            XMStoreFloat3(&faceNormalFloat, faceNormal);
-            vertices.push_back({ facePositions[i], color, faceNormalFloat });
-            vertices.push_back({ facePositions[i + 1], color, faceNormalFloat });
-            vertices.push_back({ facePositions[i + 2], color, faceNormalFloat });
-        }
-
-        if (vertices.empty())
-        {
-            return E_FAIL;
-        }
-
-        model.vertexCount = static_cast<UINT>(vertices.size());
-        if (FAILED(CreateUploadBuffer(
-            vertices.data(),
-            static_cast<UINT>(vertices.size() * sizeof(SceneVertex)),
-            model.vertexBuffer)))
-        {
-            return E_FAIL;
-        }
-
-        model.vertexBufferView.BufferLocation = model.vertexBuffer->GetGPUVirtualAddress();
-        model.vertexBufferView.StrideInBytes = sizeof(SceneVertex);
-        model.vertexBufferView.SizeInBytes = static_cast<UINT>(vertices.size() * sizeof(SceneVertex));
-        return S_OK;
+        outModel.vertexCount = static_cast<UINT>(mesh.vertices.size());
+        const UINT bufferSize = static_cast<UINT>(mesh.vertices.size() * sizeof(SceneVertex));
+        CreateUploadBuffer(mesh.vertices.data(), bufferSize, outModel.vertexBuffer);
+        outModel.vertexBufferView.BufferLocation = outModel.vertexBuffer->GetGPUVirtualAddress();
+        outModel.vertexBufferView.StrideInBytes = sizeof(SceneVertex);
+        outModel.vertexBufferView.SizeInBytes = bufferSize;
     }
 
-    HRESULT Dx12Core::CreateSphereModel(Model& model)
+    void Dx12Core::InitPipelineAndModels()
     {
-        const UINT stacks = 24;
-        const UINT slices = 48;
-        const XMFLOAT4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-        std::vector<SceneVertex> vertices;
-        vertices.reserve(stacks * slices * 6);
-
-        auto MakeVertex = [&](float theta, float phi)
-        {
-            const float sinTheta = sinf(theta);
-            XMFLOAT3 normal = { sinTheta * cosf(phi), cosf(theta), sinTheta * sinf(phi) };
-            return SceneVertex{ normal, color, normal };
-        };
-
-        for (UINT stack = 0; stack < stacks; ++stack)
-        {
-            const float theta0 = XM_PI * static_cast<float>(stack) / stacks;
-            const float theta1 = XM_PI * static_cast<float>(stack + 1) / stacks;
-            for (UINT slice = 0; slice < slices; ++slice)
-            {
-                const float phi0 = XM_2PI * static_cast<float>(slice) / slices;
-                const float phi1 = XM_2PI * static_cast<float>(slice + 1) / slices;
-                const SceneVertex topLeft = MakeVertex(theta0, phi0);
-                const SceneVertex bottomLeft = MakeVertex(theta1, phi0);
-                const SceneVertex topRight = MakeVertex(theta0, phi1);
-                const SceneVertex bottomRight = MakeVertex(theta1, phi1);
-                vertices.insert(vertices.end(), { topLeft, bottomLeft, bottomRight, topLeft, bottomRight, topRight });
-            }
-        }
-
-        model.vertexCount = static_cast<UINT>(vertices.size());
-        const UINT bufferSize = static_cast<UINT>(vertices.size() * sizeof(SceneVertex));
-        HRESULT hr = CreateUploadBuffer(vertices.data(), bufferSize, model.vertexBuffer);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-        model.vertexBufferView.BufferLocation = model.vertexBuffer->GetGPUVirtualAddress();
-        model.vertexBufferView.StrideInBytes = sizeof(SceneVertex);
-        model.vertexBufferView.SizeInBytes = bufferSize;
-        return S_OK;
-    }
-
-    HRESULT Dx12Core::CreateCylinderModel(Model& model)
-    {
-        const UINT slices = 48;
-        const XMFLOAT4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-        std::vector<SceneVertex> vertices;
-        vertices.reserve(slices * 12);
-
-        auto MakeVertex = [&](float angle, float y, const XMFLOAT3& normal)
-        {
-            XMFLOAT3 position = { 0.5f * cosf(angle), y, 0.5f * sinf(angle) };
-            return SceneVertex{ position, color, normal };
-        };
-
-        for (UINT slice = 0; slice < slices; ++slice)
-        {
-            const float angle0 = XM_2PI * static_cast<float>(slice) / slices;
-            const float angle1 = XM_2PI * static_cast<float>(slice + 1) / slices;
-            const XMFLOAT3 normal0 = { cosf(angle0), 0.0f, sinf(angle0) };
-            const XMFLOAT3 normal1 = { cosf(angle1), 0.0f, sinf(angle1) };
-            const SceneVertex bottom0 = MakeVertex(angle0, -0.5f, normal0);
-            const SceneVertex top0 = MakeVertex(angle0, 0.5f, normal0);
-            const SceneVertex bottom1 = MakeVertex(angle1, -0.5f, normal1);
-            const SceneVertex top1 = MakeVertex(angle1, 0.5f, normal1);
-            vertices.insert(vertices.end(), { bottom0, top0, top1, bottom0, top1, bottom1 });
-
-            const SceneVertex bottomCenter = { { 0.0f, -0.5f, 0.0f }, color, { 0.0f, -1.0f, 0.0f } };
-            vertices.insert(vertices.end(), { bottomCenter, bottom1, bottom0 });
-            const SceneVertex topCenter = { { 0.0f, 0.5f, 0.0f }, color, { 0.0f, 1.0f, 0.0f } };
-            vertices.insert(vertices.end(), { topCenter, top0, top1 });
-        }
-
-        model.vertexCount = static_cast<UINT>(vertices.size());
-        const UINT bufferSize = static_cast<UINT>(vertices.size() * sizeof(SceneVertex));
-        HRESULT hr = CreateUploadBuffer(vertices.data(), bufferSize, model.vertexBuffer);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-        model.vertexBufferView.BufferLocation = model.vertexBuffer->GetGPUVirtualAddress();
-        model.vertexBufferView.StrideInBytes = sizeof(SceneVertex);
-        model.vertexBufferView.SizeInBytes = bufferSize;
-        return S_OK;
-    }
-
-    HRESULT Dx12Core::CreateTorusModel(Model& model)
-    {
-        const UINT majorSegments = 48;
-        const UINT minorSegments = 16;
-        const float majorRadius = 0.72f;
-        const float minorRadius = 0.20f;
-        const XMFLOAT4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-        std::vector<SceneVertex> vertices;
-        vertices.reserve(majorSegments * minorSegments * 6);
-
-        auto MakeVertex = [&](float majorAngle, float minorAngle)
-        {
-            const float cosMajor = cosf(majorAngle);
-            const float sinMajor = sinf(majorAngle);
-            const float cosMinor = cosf(minorAngle);
-            const float sinMinor = sinf(minorAngle);
-            const XMFLOAT3 normal = { cosMinor * cosMajor, cosMinor * sinMajor, sinMinor };
-            const XMFLOAT3 position = {
-                (majorRadius + minorRadius * cosMinor) * cosMajor,
-                (majorRadius + minorRadius * cosMinor) * sinMajor,
-                minorRadius * sinMinor
-            };
-            return SceneVertex{ position, color, normal };
-        };
-
-        for (UINT major = 0; major < majorSegments; ++major)
-        {
-            const float major0 = XM_2PI * static_cast<float>(major) / majorSegments;
-            const float major1 = XM_2PI * static_cast<float>(major + 1) / majorSegments;
-            for (UINT minor = 0; minor < minorSegments; ++minor)
-            {
-                const float minor0 = XM_2PI * static_cast<float>(minor) / minorSegments;
-                const float minor1 = XM_2PI * static_cast<float>(minor + 1) / minorSegments;
-                const SceneVertex a = MakeVertex(major0, minor0);
-                const SceneVertex b = MakeVertex(major1, minor0);
-                const SceneVertex c = MakeVertex(major1, minor1);
-                const SceneVertex d = MakeVertex(major0, minor1);
-                vertices.insert(vertices.end(), { a, b, c, a, c, d });
-            }
-        }
-
-        model.vertexCount = static_cast<UINT>(vertices.size());
-        const UINT bufferSize = static_cast<UINT>(vertices.size() * sizeof(SceneVertex));
-        HRESULT hr = CreateUploadBuffer(vertices.data(), bufferSize, model.vertexBuffer);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-        model.vertexBufferView.BufferLocation = model.vertexBuffer->GetGPUVirtualAddress();
-        model.vertexBufferView.StrideInBytes = sizeof(SceneVertex);
-        model.vertexBufferView.SizeInBytes = bufferSize;
-        return S_OK;
-    }
-
-    HRESULT Dx12Core::CreateDepthStencilResources(UINT width, UINT height)
-    {
-        HRESULT hr;
-        if (!m_dsvHeap)
-        {
-            D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc = {};
-            dsvHeapDesc.NumDescriptors = 1;
-            dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-            dsvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-            if (FAILED(hr = _device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_dsvHeap))))
-            {
-                return hr;
-            }
-        }
-
-        D3D12_CLEAR_VALUE depthClearValue = {};
-        depthClearValue.Format = DXGI_FORMAT_D32_FLOAT;
-        depthClearValue.DepthStencil.Depth = 1.0f;
-        depthClearValue.DepthStencil.Stencil = 0;
-        D3D12_HEAP_PROPERTIES depthHeapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
-        D3D12_RESOURCE_DESC depthResourceDesc = CD3DX12_RESOURCE_DESC::Tex2D(
-            DXGI_FORMAT_D32_FLOAT,
-            width,
-            height,
-            1,
-            0,
-            1,
-            0,
-            D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
-        if (FAILED(hr = _device->CreateCommittedResource(
-            &depthHeapProperties,
-            D3D12_HEAP_FLAG_NONE,
-            &depthResourceDesc,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE,
-            &depthClearValue,
-            IID_PPV_ARGS(&m_depthStencil))))
-        {
-            return hr;
-        }
-        _device->CreateDepthStencilView(
-            m_depthStencil.Get(),
-            nullptr,
-            m_dsvHeap->GetCPUDescriptorHandleForHeapStart());
-        return S_OK;
-    }
-
-    HRESULT Dx12Core::InitScene()
-    {
-        HRESULT hr;
-        m_scene = CreateDefaultScene();
-        std::vector<PointLight> pointLights;
-        m_scene.CollectPointLights(pointLights, 0.0f);
-        if (pointLights.size() > 3)
-        {
-            return E_INVALIDARG;
-        }
-
         D3D12_HEAP_PROPERTIES lightHeapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
         D3D12_RESOURCE_DESC lightBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
-        if (FAILED(hr = _device->CreateCommittedResource(
+        ThrowIfFailed(_device->CreateCommittedResource(
             &lightHeapProperties,
             D3D12_HEAP_FLAG_NONE,
             &lightBufferDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr,
-            IID_PPV_ARGS(&m_lightConstantsBuffer))))
-        {
-            return hr;
-        }
+            IID_PPV_ARGS(&m_lightConstantsBuffer)));
+
         D3D12_RANGE noReadRange = {};
-        if (FAILED(hr = m_lightConstantsBuffer->Map(
+        ThrowIfFailed(m_lightConstantsBuffer->Map(
             0,
             &noReadRange,
-            reinterpret_cast<void**>(&m_mappedLightConstants))))
-        {
-            return hr;
-        }
+            reinterpret_cast<void**>(&m_mappedLightConstants)));
         *m_mappedLightConstants = {};
-        m_mappedLightConstants->keyLightDirectionIntensity = m_scene.keyLightDirectionIntensity;
-        m_mappedLightConstants->keyLightColor = m_scene.keyLightColor;
-        m_mappedLightConstants->fillLightDirectionIntensity = m_scene.fillLightDirectionIntensity;
-        m_mappedLightConstants->fillLightColor = m_scene.fillLightColor;
-        for (size_t i = 0; i < pointLights.size(); ++i)
-        {
-            const PointLight& light = pointLights[i];
-            m_mappedLightConstants->pointLightPositionIntensity[i] =
-                XMFLOAT4(light.position.x, light.position.y, light.position.z, light.intensity);
-            m_mappedLightConstants->pointLightColorRadius[i] =
-                XMFLOAT4(light.color.x, light.color.y, light.color.z, light.radius);
-        }
 
         D3D12_ROOT_PARAMETER rootParameters[2] = {};
         rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -586,33 +348,21 @@ namespace FDX
         rootSignatureDesc.Init(_countof(rootParameters), rootParameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> signature;
-        if (FAILED(hr = D3D12SerializeRootSignature(
+        ThrowIfFailed(D3D12SerializeRootSignature(
             &rootSignatureDesc,
             D3D_ROOT_SIGNATURE_VERSION_1,
             &signature,
-            nullptr)))
-        {
-            return hr;
-        }
-        if (FAILED(hr = _device->CreateRootSignature(
+            nullptr));
+        ThrowIfFailed(_device->CreateRootSignature(
             0,
             signature->GetBufferPointer(),
             signature->GetBufferSize(),
-            IID_PPV_ARGS(&m_sceneRootSignature))))
-        {
-            return hr;
-        }
+            IID_PPV_ARGS(&m_sceneRootSignature)));
 
         std::vector<char> vertexShader;
         std::vector<char> pixelShader;
-        if (FAILED(hr = ReadShaderFile(L"Assets\\Cso\\scene_vs.cso", vertexShader)))
-        {
-            return hr;
-        }
-        if (FAILED(hr = ReadShaderFile(L"Assets\\Cso\\scene_ps.cso", pixelShader)))
-        {
-            return hr;
-        }
+        ThrowIfFailed(ReadShaderFile(L"Assets\\Cso\\scene_vs.cso", vertexShader));
+        ThrowIfFailed(ReadShaderFile(L"Assets\\Cso\\scene_ps.cso", pixelShader));
 
         D3D12_INPUT_ELEMENT_DESC inputElements[] =
         {
@@ -636,187 +386,407 @@ namespace FDX
         pipelineDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
         pipelineDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         pipelineDesc.SampleDesc.Count = 1;
-        if (FAILED(hr = _device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&m_pipelineState))))
-        {
-            return hr;
-        }
-
-        if (FAILED(hr = CreateDepthStencilResources(_width, _height)))
-        {
-            return hr;
-        }
+        ThrowIfFailed(_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&m_pipelineState)));
 
         m_models.resize(static_cast<size_t>(ModelId::Count));
-        if (FAILED(hr = LoadObjModel(L"cube.obj", { 1.0f, 1.0f, 1.0f, 1.0f }, m_models[static_cast<size_t>(ModelId::Cube)])) ||
-            FAILED(hr = CreateSphereModel(m_models[static_cast<size_t>(ModelId::Sphere)])) ||
-            FAILED(hr = CreateCylinderModel(m_models[static_cast<size_t>(ModelId::Cylinder)])) ||
-            FAILED(hr = CreateTorusModel(m_models[static_cast<size_t>(ModelId::Torus)])))
+
+        MeshData cubeMesh;
+        const std::wstring cubePath = GetExecutableDirectory() + L"Assets\\Models\\cube.obj";
+        if (!LoadObjMesh(cubePath, { 1.0f, 1.0f, 1.0f, 1.0f }, cubeMesh))
         {
-            return hr;
+            ThrowIfFailed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
         }
 
-        const float floorHeight = -1.15f;
-        const XMFLOAT4 floorColor = { 0.035f, 0.055f, 0.085f, 1.0f };
-        const XMFLOAT3 floorNormal = { 0.0f, 1.0f, 0.0f };
-        const SceneVertex floorVertices[] =
-        {
-            { { -18.0f, floorHeight, -18.0f }, floorColor, floorNormal },
-            { {  18.0f, floorHeight, -18.0f }, floorColor, floorNormal },
-            { {  18.0f, floorHeight,  18.0f }, floorColor, floorNormal },
-            { { -18.0f, floorHeight, -18.0f }, floorColor, floorNormal },
-            { {  18.0f, floorHeight,  18.0f }, floorColor, floorNormal },
-            { { -18.0f, floorHeight,  18.0f }, floorColor, floorNormal }
-        };
-        Model& floor = m_models[static_cast<size_t>(ModelId::Floor)];
-        floor.vertexCount = _countof(floorVertices);
-        const UINT floorBufferSize = sizeof(floorVertices);
-        if (FAILED(hr = CreateUploadBuffer(floorVertices, floorBufferSize, floor.vertexBuffer)))
-        {
-            return hr;
-        }
-        floor.vertexBufferView.BufferLocation = floor.vertexBuffer->GetGPUVirtualAddress();
-        floor.vertexBufferView.StrideInBytes = sizeof(SceneVertex);
-        floor.vertexBufferView.SizeInBytes = floorBufferSize;
-
-        m_viewport = CD3DX12_VIEWPORT(0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height));
-        m_scissorRect = CD3DX12_RECT(0, 0, static_cast<LONG>(_width), static_cast<LONG>(_height));
-        return S_OK;
+        UploadMesh(cubeMesh, m_models[static_cast<size_t>(ModelId::Cube)]);
+        UploadMesh(CreateSphereMesh(), m_models[static_cast<size_t>(ModelId::Sphere)]);
+        UploadMesh(CreateCylinderMesh(), m_models[static_cast<size_t>(ModelId::Cylinder)]);
+        UploadMesh(CreateTorusMesh(), m_models[static_cast<size_t>(ModelId::Torus)]);
+        UploadMesh(CreateFloorMesh(), m_models[static_cast<size_t>(ModelId::Floor)]);
     }
 
-    HRESULT Dx12Core::ResizeSwapChain(UINT width, UINT height)
+    void Dx12Core::CreateDepthStencilResources(uint32_t width, uint32_t height)
     {
-        if (width == 0 || height == 0 || (width == _width && height == _height))
+        D3D12_CLEAR_VALUE depthClearValue = {};
+        depthClearValue.Format = DXGI_FORMAT_D32_FLOAT;
+        depthClearValue.DepthStencil.Depth = 1.0f;
+        depthClearValue.DepthStencil.Stencil = 0;
+
+        D3D12_HEAP_PROPERTIES depthHeapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
+        D3D12_RESOURCE_DESC depthResourceDesc = CD3DX12_RESOURCE_DESC::Tex2D(
+            DXGI_FORMAT_D32_FLOAT,
+            width,
+            height,
+            1,
+            0,
+            1,
+            0,
+            D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
+        ThrowIfFailed(_device->CreateCommittedResource(
+            &depthHeapProperties,
+            D3D12_HEAP_FLAG_NONE,
+            &depthResourceDesc,
+            D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            &depthClearValue,
+            IID_PPV_ARGS(&m_depthStencil)));
+        _device->CreateDepthStencilView(
+            m_depthStencil.Get(),
+            nullptr,
+            m_dsvHeap->GetCPUDescriptorHandleForHeapStart());
+    }
+
+    void Dx12Core::CreateViewportResources(uint32_t width, uint32_t height)
+    {
+        width = (std::max)(width, 1u);
+        height = (std::max)(height, 1u);
+        if (m_viewportColorTexture && width == m_viewportWidth && height == m_viewportHeight)
         {
-            return S_OK;
+            return;
         }
 
-        HRESULT hr;
+        WaitForGpu();
+
+        m_viewportColorTexture.Reset();
+        m_depthStencil.Reset();
+
+        m_viewportWidth = width;
+        m_viewportHeight = height;
+
+        D3D12_CLEAR_VALUE clearValue = {};
+        clearValue.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        clearValue.Color[0] = 0.08f;
+        clearValue.Color[1] = 0.10f;
+        clearValue.Color[2] = 0.14f;
+        clearValue.Color[3] = 1.0f;
+
+        D3D12_HEAP_PROPERTIES heapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
+        D3D12_RESOURCE_DESC texDesc = CD3DX12_RESOURCE_DESC::Tex2D(
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+            width,
+            height,
+            1,
+            1,
+            1,
+            0,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
+        m_viewportResourceState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        ThrowIfFailed(_device->CreateCommittedResource(
+            &heapProps,
+            D3D12_HEAP_FLAG_NONE,
+            &texDesc,
+            m_viewportResourceState,
+            &clearValue,
+            IID_PPV_ARGS(&m_viewportColorTexture)));
+
+        // Offscreen RTV at slot FrameCount
+        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(
+            _rtvHeap->GetCPUDescriptorHandleForHeapStart(),
+            FrameCount,
+            _rtvDescriptorSize);
+        _device->CreateRenderTargetView(m_viewportColorTexture.Get(), nullptr, rtvHandle);
+
+        // Offscreen SRV for ImGui::Image
+        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        srvDesc.Texture2D.MipLevels = 1;
+        CD3DX12_CPU_DESCRIPTOR_HANDLE srvHandle(
+            m_srvHeap->GetCPUDescriptorHandleForHeapStart(),
+            kViewportSrvIndex,
+            m_srvDescriptorSize);
+        _device->CreateShaderResourceView(m_viewportColorTexture.Get(), &srvDesc, srvHandle);
+
+        // Offscreen UAV for DXR output
+        D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
+        uavDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        CD3DX12_CPU_DESCRIPTOR_HANDLE uavHandle(
+            m_srvHeap->GetCPUDescriptorHandleForHeapStart(),
+            kViewportUavIndex,
+            m_srvDescriptorSize);
+        _device->CreateUnorderedAccessView(m_viewportColorTexture.Get(), nullptr, &uavDesc, uavHandle);
+
+        CreateDepthStencilResources(width, height);
+    }
+
+    void Dx12Core::WaitForGpu()
+    {
+        if (!_commandQueue || !m_fence || !m_fenceEvent)
+        {
+            return;
+        }
         const UINT64 fenceValue = ++m_fenceValue;
-        if (FAILED(hr = _commandQueue->Signal(m_fence.Get(), fenceValue)))
+        if (SUCCEEDED(_commandQueue->Signal(m_fence.Get(), fenceValue)))
         {
-            return hr;
-        }
-        if (m_fence->GetCompletedValue() < fenceValue)
-        {
-            if (FAILED(hr = m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent)))
+            if (m_fence->GetCompletedValue() < fenceValue)
             {
-                return hr;
-            }
-            if (WaitForSingleObject(m_fenceEvent, INFINITE) != WAIT_OBJECT_0)
-            {
-                return HRESULT_FROM_WIN32(GetLastError());
+                if (SUCCEEDED(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent)))
+                {
+                    WaitForSingleObject(m_fenceEvent, INFINITE);
+                }
             }
         }
+    }
+
+    void Dx12Core::ResizeSwapChain(uint32_t width, uint32_t height)
+    {
+        if (!_swapChain || width == 0 || height == 0 || (width == _width && height == _height))
+        {
+            return;
+        }
+
+        WaitForGpu();
 
         for (UINT i = 0; i < FrameCount; ++i)
         {
             _renderTargets[i].Reset();
             m_frameFenceValues[i] = 0;
         }
-        m_depthStencil.Reset();
 
-        if (FAILED(hr = _swapChain->ResizeBuffers(FrameCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0)))
-        {
-            return hr;
-        }
+        ThrowIfFailed(_swapChain->ResizeBuffers(FrameCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0));
 
         _width = width;
         _height = height;
         _aspectRatio = static_cast<float>(width) / static_cast<float>(height);
         _frameIndex = _swapChain->GetCurrentBackBufferIndex();
-        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(_rtvHeap->GetCPUDescriptorHandleForHeapStart());
-        for (UINT i = 0; i < FrameCount; ++i)
-        {
-            if (FAILED(hr = _swapChain->GetBuffer(i, IID_PPV_ARGS(&_renderTargets[i]))))
-            {
-                return hr;
-            }
-            _device->CreateRenderTargetView(_renderTargets[i].Get(), nullptr, rtvHandle);
-            rtvHandle.Offset(1, _rtvDescriptorSize);
-        }
-        if (FAILED(hr = CreateDepthStencilResources(width, height)))
-        {
-            return hr;
-        }
-
-        m_viewport = CD3DX12_VIEWPORT(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
-        m_scissorRect = CD3DX12_RECT(0, 0, static_cast<LONG>(width), static_cast<LONG>(height));
-        return S_OK;
+        CreateSwapChainRenderTargetViews();
     }
 
-    void Dx12Core::UpdateCamera(float deltaSeconds)
+    void Dx12Core::Resize(uint32_t width, uint32_t height)
     {
-        const bool captureMouse = ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
-        const bool captureKeyboard = ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureKeyboard;
-
-        if (!captureMouse && GetForegroundWindow() == _hWnd && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0)
+        if (width == 0 || height == 0)
         {
-            POINT mousePosition;
-            if (GetCursorPos(&mousePosition) && ScreenToClient(_hWnd, &mousePosition))
-            {
-                if (m_hasMousePosition)
-                {
-                    m_cameraYaw += static_cast<float>(mousePosition.x - m_previousMousePosition.x) * 0.005f;
-                    m_cameraPitch -= static_cast<float>(mousePosition.y - m_previousMousePosition.y) * 0.005f;
-                    m_cameraPitch = (std::max)(-XM_PIDIV2 + 0.01f, (std::min)(XM_PIDIV2 - 0.01f, m_cameraPitch));
-                }
-                m_previousMousePosition = mousePosition;
-                m_hasMousePosition = true;
-            }
+            return;
         }
-        else
-        {
-            m_hasMousePosition = false;
-        }
-
-        const bool isFocused = !captureKeyboard && GetForegroundWindow() == _hWnd;
-        const float forwardInput = isFocused
-            ? ((GetAsyncKeyState('W') & 0x8000) != 0 ? 1.0f : 0.0f) -
-              ((GetAsyncKeyState('S') & 0x8000) != 0 ? 1.0f : 0.0f)
-            : 0.0f;
-        const float rightInput = isFocused
-            ? ((GetAsyncKeyState('D') & 0x8000) != 0 ? 1.0f : 0.0f) -
-              ((GetAsyncKeyState('A') & 0x8000) != 0 ? 1.0f : 0.0f)
-            : 0.0f;
-        const float upInput = isFocused
-            ? ((GetAsyncKeyState('E') & 0x8000) != 0 ? 1.0f : 0.0f) -
-              ((GetAsyncKeyState('Q') & 0x8000) != 0 ? 1.0f : 0.0f)
-            : 0.0f;
-
-        XMVECTOR movement = XMVectorSet(
-            sinf(m_cameraYaw) * forwardInput + cosf(m_cameraYaw) * rightInput,
-            upInput,
-            cosf(m_cameraYaw) * forwardInput - sinf(m_cameraYaw) * rightInput,
-            0.0f);
-        if (XMVectorGetX(XMVector3LengthSq(movement)) > 0.0f)
-        {
-            movement = XMVector3Normalize(movement);
-            XMVECTOR position = XMLoadFloat3(&m_cameraPosition);
-            position = XMVectorAdd(position, XMVectorScale(movement, 5.0f * deltaSeconds));
-            XMStoreFloat3(&m_cameraPosition, position);
-        }
+        ResizeSwapChain(width, height);
     }
 
-    HRESULT Dx12Core::InitImGui()
+    void Dx12Core::ResizeViewport(uint32_t width, uint32_t height)
     {
-        D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
-        srvHeapDesc.NumDescriptors = 64;
-        srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        ThrowIfFailed(_device->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&m_srvHeap)));
-        m_srvDescriptorSize = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        m_nextSrvIndex = 0;
-        m_freeSrvIndices.clear();
-
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        ImGuiIO& io = ImGui::GetIO();
-        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-        ImGui::StyleColorsDark();
-
-        if (!ImGui_ImplWin32_Init(_hWnd))
+        if (!_device || width == 0 || height == 0)
         {
-            return E_FAIL;
+            return;
+        }
+        CreateViewportResources(width, height);
+    }
+
+    void Dx12Core::TransitionViewportResource(D3D12_RESOURCE_STATES targetState)
+    {
+        if (m_viewportResourceState == targetState)
+        {
+            return;
+        }
+        CD3DX12_RESOURCE_BARRIER barrier = CD3DX12_RESOURCE_BARRIER::Transition(
+            m_viewportColorTexture.Get(),
+            m_viewportResourceState,
+            targetState);
+        m_commandList->ResourceBarrier(1, &barrier);
+        m_viewportResourceState = targetState;
+    }
+
+    void Dx12Core::BeginFrame()
+    {
+        if (m_fence->GetCompletedValue() < m_frameFenceValues[_frameIndex])
+        {
+            ThrowIfFailed(m_fence->SetEventOnCompletion(m_frameFenceValues[_frameIndex], m_fenceEvent));
+            WaitForSingleObject(m_fenceEvent, INFINITE);
+        }
+
+        ThrowIfFailed(_commandAllocators[_frameIndex]->Reset());
+        ThrowIfFailed(m_commandList->Reset(_commandAllocators[_frameIndex].Get(), nullptr));
+        m_frameOpen = true;
+    }
+
+    void Dx12Core::RenderScene(
+        const Scene& scene,
+        const Camera& camera,
+        const RenderSettings& settings,
+        float elapsedSeconds)
+    {
+        (void)settings;
+        if (!m_frameOpen || !m_viewportColorTexture)
+        {
+            return;
+        }
+
+        if (m_mappedLightConstants)
+        {
+            std::vector<PointLight> pointLights;
+            scene.CollectPointLights(pointLights, elapsedSeconds);
+            *m_mappedLightConstants = {};
+            m_mappedLightConstants->keyLightDirectionIntensity = scene.keyLightDirectionIntensity;
+            m_mappedLightConstants->keyLightColor = scene.keyLightColor;
+            m_mappedLightConstants->fillLightDirectionIntensity = scene.fillLightDirectionIntensity;
+            m_mappedLightConstants->fillLightColor = scene.fillLightColor;
+            const size_t lightCount = (std::min)(pointLights.size(), static_cast<size_t>(3));
+            for (size_t i = 0; i < lightCount; ++i)
+            {
+                const PointLight& light = pointLights[i];
+                m_mappedLightConstants->pointLightPositionIntensity[i] =
+                    XMFLOAT4(light.position.x, light.position.y, light.position.z, light.intensity);
+                m_mappedLightConstants->pointLightColorRadius[i] =
+                    XMFLOAT4(light.color.x, light.color.y, light.color.z, light.radius);
+            }
+        }
+
+        TransitionViewportResource(D3D12_RESOURCE_STATE_RENDER_TARGET);
+
+        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(
+            _rtvHeap->GetCPUDescriptorHandleForHeapStart(),
+            FrameCount,
+            _rtvDescriptorSize);
+        D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
+
+        const float clearColor[] = { 0.08f, 0.10f, 0.14f, 1.0f };
+        m_commandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
+        m_commandList->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+        const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, static_cast<float>(m_viewportWidth), static_cast<float>(m_viewportHeight));
+        const CD3DX12_RECT scissorRect(0, 0, static_cast<LONG>(m_viewportWidth), static_cast<LONG>(m_viewportHeight));
+        m_commandList->RSSetViewports(1, &viewport);
+        m_commandList->RSSetScissorRects(1, &scissorRect);
+        m_commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
+
+        m_commandList->SetGraphicsRootSignature(m_sceneRootSignature.Get());
+        m_commandList->SetGraphicsRootConstantBufferView(1, m_lightConstantsBuffer->GetGPUVirtualAddress());
+        m_commandList->SetPipelineState(m_pipelineState.Get());
+        m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        const float viewportAspect = static_cast<float>(m_viewportWidth) / static_cast<float>(m_viewportHeight);
+        const XMMATRIX view = camera.GetViewMatrix();
+        const XMMATRIX projection = camera.GetProjectionMatrix(viewportAspect);
+
+        RenderQueue renderQueue;
+        scene.Render(renderQueue, elapsedSeconds);
+        renderQueue.SortForBatching();
+
+        UINT previousModelIndex = static_cast<UINT>(ModelId::Count);
+        for (const RenderItem& item : renderQueue.items)
+        {
+            const UINT modelIndex = static_cast<UINT>(item.model);
+            Dx12Model& model = m_models[modelIndex];
+            if (modelIndex != previousModelIndex)
+            {
+                m_commandList->IASetVertexBuffers(0, 1, &model.vertexBufferView);
+                previousModelIndex = modelIndex;
+            }
+
+            const XMMATRIX world = XMLoadFloat4x4(&item.world);
+            XMFLOAT4X4 worldViewProjection;
+            XMStoreFloat4x4(&worldViewProjection, XMMatrixTranspose(world * view * projection));
+            XMFLOAT4X4 worldMatrix;
+            XMStoreFloat4x4(&worldMatrix, XMMatrixTranspose(world));
+            XMFLOAT4X4 normalMatrix;
+            XMStoreFloat4x4(&normalMatrix, XMMatrixInverse(nullptr, world));
+
+            struct SceneConstants
+            {
+                XMFLOAT4X4 worldViewProjection;
+                XMFLOAT4X4 world;
+                XMFLOAT4X4 normalWorld;
+                XMFLOAT4 cameraPosition;
+                XMFLOAT4 tint;
+                XMFLOAT4 material;
+            } constants =
+            {
+                worldViewProjection,
+                worldMatrix,
+                normalMatrix,
+                XMFLOAT4(camera.position.x, camera.position.y, camera.position.z, 1.0f),
+                item.tint,
+                item.material
+            };
+            m_commandList->SetGraphicsRoot32BitConstants(0, 60, &constants, 0);
+            m_commandList->DrawInstanced(model.vertexCount, 1, 0, 0);
+        }
+
+        // Transition offscreen target to SRV so ImGui can sample it
+        TransitionViewportResource(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+
+    void Dx12Core::RenderUI(ImDrawData* drawData)
+    {
+        if (!m_frameOpen)
+        {
+            return;
+        }
+
+        CD3DX12_RESOURCE_BARRIER toRenderTarget = CD3DX12_RESOURCE_BARRIER::Transition(
+            _renderTargets[_frameIndex].Get(),
+            D3D12_RESOURCE_STATE_PRESENT,
+            D3D12_RESOURCE_STATE_RENDER_TARGET);
+        m_commandList->ResourceBarrier(1, &toRenderTarget);
+
+        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(
+            _rtvHeap->GetCPUDescriptorHandleForHeapStart(),
+            _frameIndex,
+            _rtvDescriptorSize);
+        const float clearColor[] = { 0.06f, 0.07f, 0.09f, 1.0f };
+        m_commandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
+
+        const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height));
+        const CD3DX12_RECT scissorRect(0, 0, static_cast<LONG>(_width), static_cast<LONG>(_height));
+        m_commandList->RSSetViewports(1, &viewport);
+        m_commandList->RSSetScissorRects(1, &scissorRect);
+        m_commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, nullptr);
+
+        if (m_imguiBackendInitialized && drawData != nullptr)
+        {
+            ID3D12DescriptorHeap* descriptorHeaps[] = { m_srvHeap.Get() };
+            m_commandList->SetDescriptorHeaps(_countof(descriptorHeaps), descriptorHeaps);
+            ImGui_ImplDX12_RenderDrawData(drawData, m_commandList.Get());
+        }
+
+        CD3DX12_RESOURCE_BARRIER toPresent = CD3DX12_RESOURCE_BARRIER::Transition(
+            _renderTargets[_frameIndex].Get(),
+            D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATE_PRESENT);
+        m_commandList->ResourceBarrier(1, &toPresent);
+    }
+
+    void Dx12Core::EndFrame()
+    {
+        if (!m_frameOpen)
+        {
+            return;
+        }
+        m_frameOpen = false;
+
+        ThrowIfFailed(m_commandList->Close());
+        ID3D12CommandList* commandLists[] = { m_commandList.Get() };
+        _commandQueue->ExecuteCommandLists(_countof(commandLists), commandLists);
+
+        const UINT64 fenceValue = ++m_fenceValue;
+        ThrowIfFailed(_commandQueue->Signal(m_fence.Get(), fenceValue));
+        m_frameFenceValues[_frameIndex] = fenceValue;
+
+        ThrowIfFailed(_swapChain->Present(1, 0));
+        _frameIndex = _swapChain->GetCurrentBackBufferIndex();
+    }
+
+    void* Dx12Core::GetViewportTextureHandle() const
+    {
+        if (!m_srvHeap)
+        {
+            return nullptr;
+        }
+        CD3DX12_GPU_DESCRIPTOR_HANDLE gpuHandle(
+            m_srvHeap->GetGPUDescriptorHandleForHeapStart(),
+            kViewportSrvIndex,
+            m_srvDescriptorSize);
+        return reinterpret_cast<void*>(static_cast<uintptr_t>(gpuHandle.ptr));
+    }
+
+    bool Dx12Core::InitImGuiBackend()
+    {
+        if (m_imguiBackendInitialized)
+        {
+            return true;
+        }
+        if (!_device || !_commandQueue || !m_srvHeap)
+        {
+            return false;
         }
 
         ImGui_ImplDX12_InitInfo initInfo = {};
@@ -864,256 +834,36 @@ namespace FDX
             if (cpuDescHandle.ptr >= startPtr && core->m_srvDescriptorSize > 0)
             {
                 const UINT index = static_cast<UINT>((cpuDescHandle.ptr - startPtr) / core->m_srvDescriptorSize);
-                core->m_freeSrvIndices.push_back(index);
+                if (index >= kImGuiSrvStartIndex)
+                {
+                    core->m_freeSrvIndices.push_back(index);
+                }
             }
         };
 
         if (!ImGui_ImplDX12_Init(&initInfo))
         {
-            ImGui_ImplWin32_Shutdown();
-            ImGui::DestroyContext();
-            return E_FAIL;
+            return false;
         }
 
-        m_imguiInitialized = true;
-        return S_OK;
+        m_imguiBackendInitialized = true;
+        return true;
     }
 
-    HRESULT Dx12Core::OnInit()
+    void Dx12Core::ShutdownImGuiBackend()
     {
-        HRESULT hr = InitDevice();
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-        return InitImGui();
-    }
-
-    HRESULT Dx12Core::OnResize(UINT width, UINT height)
-    {
-        if (!_swapChain || !m_fence || !m_fenceEvent)
-        {
-            return S_OK;
-        }
-        return ResizeSwapChain(width, height);
-    }
-
-    HRESULT Dx12Core::OnRender()
-    {
-        RECT clientRect;
-        if (!GetClientRect(_hWnd, &clientRect))
-        {
-            return HRESULT_FROM_WIN32(GetLastError());
-        }
-        const UINT clientWidth = static_cast<UINT>(clientRect.right - clientRect.left);
-        const UINT clientHeight = static_cast<UINT>(clientRect.bottom - clientRect.top);
-        if (clientWidth == 0 || clientHeight == 0)
-        {
-            return S_OK;
-        }
-
-        HRESULT hr;
-        if (FAILED(hr = ResizeSwapChain(clientWidth, clientHeight)))
-        {
-            return hr;
-        }
-
-        const ULONGLONG currentTime = GetTickCount64();
-        const float deltaSeconds = m_previousFrameTime == 0
-            ? 0.0f
-            : (std::min)(static_cast<float>(currentTime - m_previousFrameTime) / 1000.0f, 0.1f);
-        m_previousFrameTime = currentTime;
-        UpdateCamera(deltaSeconds);
-
-        if (m_imguiInitialized)
-        {
-            ImGui_ImplDX12_NewFrame();
-            ImGui_ImplWin32_NewFrame();
-            ImGui::NewFrame();
-            ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
-
-            ImGui::Begin("FcEngine Status");
-            ImGui::Text("Milestone 1: ImGui Docking + DXC Ready");
-            ImGui::Text("Resolution: %ux%u", _width, _height);
-            ImGui::Text("FPS: %.1f (%.2f ms)", ImGui::GetIO().Framerate, 1000.0f / (std::max)(ImGui::GetIO().Framerate, 1.0f));
-            ImGui::End();
-
-            ImGui::Render();
-        }
-
-        if (m_fence->GetCompletedValue() < m_frameFenceValues[_frameIndex])
-        {
-            if (FAILED(hr = m_fence->SetEventOnCompletion(m_frameFenceValues[_frameIndex], m_fenceEvent)))
-            {
-                return hr;
-            }
-            WaitForSingleObject(m_fenceEvent, INFINITE);
-        }
-        if (FAILED(hr = _commandAllocators[_frameIndex]->Reset()))
-        {
-            return hr;
-        }
-        if (FAILED(hr = m_commandList->Reset(_commandAllocators[_frameIndex].Get(), nullptr)))
-        {
-            return hr;
-        }
-
-        CD3DX12_RESOURCE_BARRIER barrier = CD3DX12_RESOURCE_BARRIER::Transition(
-            _renderTargets[_frameIndex].Get(),
-            D3D12_RESOURCE_STATE_PRESENT,
-            D3D12_RESOURCE_STATE_RENDER_TARGET);
-        m_commandList->ResourceBarrier(1, &barrier);
-
-        CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(
-            _rtvHeap->GetCPUDescriptorHandleForHeapStart(),
-            _frameIndex,
-            _rtvDescriptorSize);
-        const float clearColor[] = { 0.08f, 0.10f, 0.14f, 1.0f };
-        m_commandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
-        m_commandList->ClearDepthStencilView(
-            m_dsvHeap->GetCPUDescriptorHandleForHeapStart(),
-            D3D12_CLEAR_FLAG_DEPTH,
-            1.0f,
-            0,
-            0,
-            nullptr);
-
-        m_commandList->SetGraphicsRootSignature(m_sceneRootSignature.Get());
-        m_commandList->SetGraphicsRootConstantBufferView(1, m_lightConstantsBuffer->GetGPUVirtualAddress());
-        m_commandList->SetPipelineState(m_pipelineState.Get());
-        m_commandList->RSSetViewports(1, &m_viewport);
-        m_commandList->RSSetScissorRects(1, &m_scissorRect);
-        m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_dsvHeap->GetCPUDescriptorHandleForHeapStart();
-        m_commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
-
-        const XMVECTOR cameraPosition = XMLoadFloat3(&m_cameraPosition);
-        const XMVECTOR cameraForward = XMVectorSet(
-            sinf(m_cameraYaw) * cosf(m_cameraPitch),
-            sinf(m_cameraPitch),
-            cosf(m_cameraYaw) * cosf(m_cameraPitch),
-            0.0f);
-        XMMATRIX view = XMMatrixLookToLH(
-            cameraPosition,
-            cameraForward,
-            XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-        XMMATRIX projection = XMMatrixPerspectiveFovLH(
-            XM_PIDIV4,
-            static_cast<float>(_width) / static_cast<float>(_height),
-            0.1f,
-            100.0f);
-
-        static const ULONGLONG startTime = GetTickCount64();
-        const float elapsedSeconds = static_cast<float>(GetTickCount64() - startTime) / 1000.0f;
-
-        RenderQueue renderQueue;
-        m_scene.Render(renderQueue, elapsedSeconds);
-        renderQueue.SortForBatching();
-
-        UINT previousModelIndex = static_cast<UINT>(ModelId::Count);
-        for (const RenderItem& item : renderQueue.items)
-        {
-            const UINT modelIndex = static_cast<UINT>(item.model);
-            Model& model = m_models[modelIndex];
-            if (modelIndex != previousModelIndex)
-            {
-                m_commandList->IASetVertexBuffers(0, 1, &model.vertexBufferView);
-                previousModelIndex = modelIndex;
-            }
-
-            const XMMATRIX world = XMLoadFloat4x4(&item.world);
-            XMFLOAT4X4 worldViewProjection;
-            XMStoreFloat4x4(&worldViewProjection, XMMatrixTranspose(world * view * projection));
-            XMFLOAT4X4 worldMatrix;
-            XMStoreFloat4x4(&worldMatrix, XMMatrixTranspose(world));
-            XMFLOAT4X4 normalMatrix;
-            XMStoreFloat4x4(&normalMatrix, XMMatrixInverse(nullptr, world));
-            struct SceneConstants
-            {
-                XMFLOAT4X4 worldViewProjection;
-                XMFLOAT4X4 world;
-                XMFLOAT4X4 normalWorld;
-                XMFLOAT4 cameraPosition;
-                XMFLOAT4 tint;
-                XMFLOAT4 material;
-            } constants =
-            {
-                worldViewProjection,
-                worldMatrix,
-                normalMatrix,
-                XMFLOAT4(m_cameraPosition.x, m_cameraPosition.y, m_cameraPosition.z, 1.0f),
-                item.tint,
-                item.material
-            };
-            m_commandList->SetGraphicsRoot32BitConstants(0, 60, &constants, 0);
-            m_commandList->DrawInstanced(model.vertexCount, 1, 0, 0);
-        }
-
-        if (m_imguiInitialized)
-        {
-            ID3D12DescriptorHeap* descriptorHeaps[] = { m_srvHeap.Get() };
-            m_commandList->SetDescriptorHeaps(_countof(descriptorHeaps), descriptorHeaps);
-            ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), m_commandList.Get());
-        }
-
-        barrier = CD3DX12_RESOURCE_BARRIER::Transition(
-            _renderTargets[_frameIndex].Get(),
-            D3D12_RESOURCE_STATE_RENDER_TARGET,
-            D3D12_RESOURCE_STATE_PRESENT);
-        m_commandList->ResourceBarrier(1, &barrier);
-        if (FAILED(hr = m_commandList->Close()))
-        {
-            return hr;
-        }
-
-        ID3D12CommandList* commandLists[] = { m_commandList.Get() };
-        _commandQueue->ExecuteCommandLists(_countof(commandLists), commandLists);
-        const UINT64 fenceValue = ++m_fenceValue;
-        if (FAILED(hr = _commandQueue->Signal(m_fence.Get(), fenceValue)))
-        {
-            return hr;
-        }
-        m_frameFenceValues[_frameIndex] = fenceValue;
-        if (FAILED(hr = _swapChain->Present(1, 0)))
-        {
-            return hr;
-        }
-        _frameIndex = _swapChain->GetCurrentBackBufferIndex();
-        return S_OK;
-    }
-
-    void Dx12Core::OnDestroy()
-    {
-        if (_commandQueue && m_fence)
-        {
-            const UINT64 fenceValue = ++m_fenceValue;
-            if (SUCCEEDED(_commandQueue->Signal(m_fence.Get(), fenceValue)))
-            {
-                if (m_fence->GetCompletedValue() < fenceValue)
-                {
-                    if (SUCCEEDED(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent)))
-                    {
-                        WaitForSingleObject(m_fenceEvent, INFINITE);
-                    }
-                }
-            }
-        }
-        if (m_mappedLightConstants != nullptr && m_lightConstantsBuffer)
-        {
-            m_lightConstantsBuffer->Unmap(0, nullptr);
-            m_mappedLightConstants = nullptr;
-        }
-        if (m_imguiInitialized)
+        if (m_imguiBackendInitialized)
         {
             ImGui_ImplDX12_Shutdown();
-            ImGui_ImplWin32_Shutdown();
-            ImGui::DestroyContext();
-            m_imguiInitialized = false;
+            m_imguiBackendInitialized = false;
         }
-        if (m_fenceEvent)
+    }
+
+    void Dx12Core::NewFrameImGuiBackend()
+    {
+        if (m_imguiBackendInitialized)
         {
-            CloseHandle(m_fenceEvent);
-            m_fenceEvent = nullptr;
+            ImGui_ImplDX12_NewFrame();
         }
     }
 

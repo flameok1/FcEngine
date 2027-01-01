@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FWin/FWin32App.h"
+#include <memory>
 
 #if defined(FCENGINE_EXPORTS)
 #define FCENGINE_API __declspec(dllexport)
@@ -30,6 +31,6 @@ namespace FcEngine
             RenderBackend backend);
 
     private:
-        FWin::FWin32App _app;
+        std::unique_ptr<FWin::FWin32App> _app;
     };
 }

@@ -1,19 +1,19 @@
 #pragma once
 
 #include "DxCoreBase.h"
-//使用ComPtr必備
+#include "IRenderBackend.h"
+#include "Model.h"
+
 #include <wrl.h>
 using Microsoft::WRL::ComPtr;
 
 #include <directx/d3d12.h>
 #include <directx/d3dx12.h>
 #include <dxgi1_6.h>
-#include <d3dcompiler.h>
 #include <DirectXMath.h>
-#include <vector>
-#include "Model.h"
-#include "Scene.h"
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #ifndef ThrowIfFailed
 #define ThrowIfFailed(hr)                                                      \
@@ -30,32 +30,79 @@ using Microsoft::WRL::ComPtr;
 #pragma comment (lib, "DXGI.lib")
 #pragma comment (lib, "D3D12.lib")
 
-
-
 namespace FDX
 {
-	class DxCoreBase;
+	struct Dx12Model
+	{
+		ComPtr<ID3D12Resource> vertexBuffer;
+		D3D12_VERTEX_BUFFER_VIEW vertexBufferView = {};
+		UINT vertexCount = 0;
+	};
 
 	/// <summary>
-	/// use DirectX 12
+	/// DirectX 12 rendering backend implementing IRenderBackend with offscreen viewport support.
 	/// </summary>
-	class Dx12Core : DxCoreBase
+	class Dx12Core : public DxCoreBase, public IRenderBackend
 	{
 	public:
-		Dx12Core(UINT width, UINT height, std::wstring name, HWND wnd);
+		Dx12Core();
+		~Dx12Core() override;
+
+		// IRenderBackend
+		bool Initialize(void* nativeWindowHandle, uint32_t width, uint32_t height) override;
+		void Shutdown() override;
+		void Resize(uint32_t width, uint32_t height) override;
+		void ResizeViewport(uint32_t width, uint32_t height) override;
+
+		void BeginFrame() override;
+		void RenderScene(
+			const Scene& scene,
+			const Camera& camera,
+			const RenderSettings& settings,
+			float elapsedSeconds) override;
+		void RenderUI(ImDrawData* drawData) override;
+		void EndFrame() override;
+
+		void* GetViewportTextureHandle() const override;
+		uint32_t GetViewportWidth() const override { return m_viewportWidth; }
+		uint32_t GetViewportHeight() const override { return m_viewportHeight; }
+		BackendCapabilities GetCapabilities() const override { return m_capabilities; }
+
+		bool InitImGuiBackend() override;
+		void ShutdownImGuiBackend() override;
+		void NewFrameImGuiBackend() override;
+
+		HRESULT OnInit() override { return S_OK; }
+
 	private:
-		//ComPtr vs shared_ptr ...主要是ComPtr會呼叫release()...
+		static constexpr UINT FrameCount = 2;
+		static constexpr UINT kViewportSrvIndex = 0;
+		static constexpr UINT kViewportUavIndex = 1;
+		static constexpr UINT kImGuiSrvStartIndex = 16;
+		static constexpr UINT kTotalSrvDescriptors = 64;
 
-		static const UINT FrameCount = 2;
+		void InitDevice();
+		void InitPipelineAndModels();
+		void CreateDescriptorHeaps();
+		void CreateSwapChainRenderTargetViews();
+		void CreateViewportResources(uint32_t width, uint32_t height);
+		void CreateDepthStencilResources(uint32_t width, uint32_t height);
+		void ResizeSwapChain(uint32_t width, uint32_t height);
+		void WaitForGpu();
+		void UploadMesh(const MeshData& mesh, Dx12Model& outModel);
+		void CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer);
+		void TransitionViewportResource(D3D12_RESOURCE_STATES targetState);
 
-		CD3DX12_VIEWPORT m_viewport;
-		CD3DX12_RECT m_scissorRect;
+		void GetHardwareAdapter(
+			_In_ IDXGIFactory1* pFactory,
+			_Outptr_result_maybenull_ IDXGIAdapter1** ppAdapter,
+			bool requestHighPerformanceAdapter = false);
+
 		ComPtr<IDXGISwapChain3> _swapChain;
 		ComPtr<ID3D12Device> _device;
 		ComPtr<ID3D12Resource> _renderTargets[FrameCount];
 		ComPtr<ID3D12CommandAllocator> _commandAllocators[FrameCount];
 		ComPtr<ID3D12CommandQueue> _commandQueue;
-		ComPtr<ID3D12RootSignature> m_rootSignature;
 		ComPtr<ID3D12DescriptorHeap> _rtvHeap;
 		ComPtr<ID3D12PipelineState> m_pipelineState;
 		ComPtr<ID3D12GraphicsCommandList> m_commandList;
@@ -63,58 +110,30 @@ namespace FDX
 		ComPtr<ID3D12RootSignature> m_sceneRootSignature;
 		ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
 		ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+
+		// Offscreen viewport render target (shared for Rasterization RTV & DXR UAV)
+		ComPtr<ID3D12Resource> m_viewportColorTexture;
 		ComPtr<ID3D12Resource> m_depthStencil;
+		D3D12_RESOURCE_STATES m_viewportResourceState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+		uint32_t m_viewportWidth = 0;
+		uint32_t m_viewportHeight = 0;
+
 		ComPtr<ID3D12Resource> m_lightConstantsBuffer;
 		SceneLightConstants* m_mappedLightConstants = nullptr;
-		Scene m_scene;
-		DirectX::XMFLOAT3 m_cameraPosition = { 6.5f, 5.2f, -8.5f };
-		float m_cameraYaw = -0.652f;
-		float m_cameraPitch = -0.470f;
-		POINT m_previousMousePosition = {};
-		bool m_hasMousePosition = false;
-		ULONGLONG m_previousFrameTime = 0;
-		UINT _rtvDescriptorSize;
+
+		UINT _rtvDescriptorSize = 0;
 		UINT m_srvDescriptorSize = 0;
-		UINT m_nextSrvIndex = 0;
+		UINT m_nextSrvIndex = kImGuiSrvStartIndex;
 		std::vector<UINT> m_freeSrvIndices;
-		bool m_imguiInitialized = false;
-		UINT64 m_fenceValue;
+
+		bool m_imguiBackendInitialized = false;
+		bool m_frameOpen = false;
+		UINT64 m_fenceValue = 0;
 		UINT64 m_frameFenceValues[FrameCount] = {};
-		HANDLE m_fenceEvent;
+		HANDLE m_fenceEvent = nullptr;
+		UINT _frameIndex = 0;
 
-		std::vector<Model> m_models;
-
-		
-
-		/// <summary>
-		/// 目前swapchain的index
-		/// </summary>
-		UINT _frameIndex;
-	protected:
-	public:
-		virtual HRESULT OnInit();
-		HRESULT OnRender();
-		HRESULT OnResize(UINT width, UINT height);
-		void OnDestroy();
-	private:
-		/// <summary>
-		/// 初始化device，Dx9只有Device，Dx11和Dx12多少有改變如SwapChain等，統一叫Device
-		/// </summary>
-		HRESULT InitDevice();
-		HRESULT InitImGui();
-		HRESULT InitScene();
-		HRESULT ResizeSwapChain(UINT width, UINT height);
-		HRESULT CreateDepthStencilResources(UINT width, UINT height);
-		void UpdateCamera(float deltaSeconds);
-		HRESULT CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer);
-		HRESULT LoadObjModel(const wchar_t* fileName, const DirectX::XMFLOAT4& color, Model& model);
-		HRESULT CreateSphereModel(Model& model);
-		HRESULT CreateCylinderModel(Model& model);
-		HRESULT CreateTorusModel(Model& model);
-
-		void GetHardwareAdapter(
-			_In_ IDXGIFactory1* pFactory,
-			_Outptr_result_maybenull_ IDXGIAdapter1** ppAdapter,
-			bool requestHighPerformanceAdapter = false);
+		std::vector<Dx12Model> m_models;
+		BackendCapabilities m_capabilities;
 	};
 }
