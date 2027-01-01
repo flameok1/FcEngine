@@ -37,15 +37,17 @@ int main()
             input.left=glfwGetKey(window,GLFW_KEY_A)==GLFW_PRESS; input.right=glfwGetKey(window,GLFW_KEY_D)==GLFW_PRESS;
             input.up=glfwGetKey(window,GLFW_KEY_E)==GLFW_PRESS; input.down=glfwGetKey(window,GLFW_KEY_Q)==GLFW_PRESS;
             input.rightMouseDown=glfwGetMouseButton(window,GLFW_MOUSE_BUTTON_RIGHT)==GLFW_PRESS;
-            input.allowCameraControl=input.rightMouseDown;
             double mx=0,my=0;glfwGetCursorPos(window,&mx,&my);input.mouseDeltaX=(float)(mx-lastMouseX);input.mouseDeltaY=(float)(my-lastMouseY);lastMouseX=mx;lastMouseY=my;
-            camera.Update(input,dt); renderer.Render(scene,camera,(float)now,playing);
             layer.drawableSize=CGSizeMake(fw,fh); id<CAMetalDrawable> drawable=[layer nextDrawable]; if(!drawable)continue;
             MTLRenderPassDescriptor* pass=[MTLRenderPassDescriptor renderPassDescriptor];pass.colorAttachments[0].texture=drawable.texture;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(0.08,0.09,0.11,1);
             ImGui_ImplMetal_NewFrame(pass); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
             FcEditor::EditorFrameInfo frame; frame.backendName="Metal Rasterization";frame.deviceName=device.name.UTF8String;frame.isPlaying=&playing;
             frame.sceneRendererAvailable=true;frame.viewportTextureToken=(uintptr_t)(__bridge void*)renderer.ViewportTexture();frame.viewportWidth=renderer.Width();frame.viewportHeight=renderer.Height();frame.fps=ImGui::GetIO().Framerate;
-            frame.resizeViewport=[&renderer](uint32_t w,uint32_t h){renderer.Resize(w,h);}; FcEditor::DrawEditorUI(frame); ImGui::Render();
+            frame.resizeViewport=[&renderer](uint32_t w,uint32_t h){renderer.Resize(w,h);};
+            input.allowCameraControl=FcEditor::DrawEditorUI(frame);
+            camera.Update(input,dt);
+            renderer.Render(scene,camera,(float)now,playing);
+            ImGui::Render();
             id<MTLCommandBuffer> cb=[queue commandBuffer];id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:pass];
             ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(),cb,enc);[enc endEncoding];[cb presentDrawable:drawable];[cb commit];
         }
