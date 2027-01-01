@@ -768,14 +768,7 @@ namespace FcEngine::Rendering::Dx12
 
         m_models.resize(static_cast<size_t>(ModelId::Count));
 
-        MeshData cubeMesh;
-        const std::wstring cubePath = GetExecutableDirectory() + L"Assets\\Models\\cube.obj";
-        if (!LoadObjMesh(std::filesystem::path(cubePath).string(), { 1.0f, 1.0f, 1.0f, 1.0f }, cubeMesh))
-        {
-            ThrowIfFailed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
-        }
-
-        UploadMesh(cubeMesh, m_models[static_cast<size_t>(ModelId::Cube)]);
+        UploadMesh(CreateCubeMesh(), m_models[static_cast<size_t>(ModelId::Cube)]);
         UploadMesh(CreateSphereMesh(), m_models[static_cast<size_t>(ModelId::Sphere)]);
         UploadMesh(CreateCylinderMesh(), m_models[static_cast<size_t>(ModelId::Cylinder)]);
         UploadMesh(CreateTorusMesh(), m_models[static_cast<size_t>(ModelId::Torus)]);
@@ -984,10 +977,11 @@ namespace FcEngine::Rendering::Dx12
             return;
         }
 
+        const float sceneTime = settings.mode == EngineMode::Play ? elapsedSeconds : 0.0f;
         if (m_mappedLightConstants)
         {
             std::vector<PointLight> pointLights;
-            scene.CollectPointLights(pointLights, elapsedSeconds);
+            scene.CollectPointLights(pointLights, sceneTime);
             *m_mappedLightConstants = {};
             m_mappedLightConstants->keyLightDirectionIntensity = scene.keyLightDirectionIntensity;
             m_mappedLightConstants->keyLightColor = scene.keyLightColor;
@@ -1033,7 +1027,7 @@ namespace FcEngine::Rendering::Dx12
         const XMMATRIX projection = ToDxMatrix(camera.GetProjectionMatrix(viewportAspect));
 
         RenderQueue renderQueue;
-        scene.Render(renderQueue, elapsedSeconds);
+        scene.Render(renderQueue, sceneTime);
         renderQueue.SortForBatching();
 
         if (settings.rayTracingActive && m_capabilities.supportsRayTracing)
