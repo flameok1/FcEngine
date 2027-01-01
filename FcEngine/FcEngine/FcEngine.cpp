@@ -40,6 +40,11 @@ namespace FcEngine
             return static_cast<int>(initResult);
         }
 
+        _app.SetResizeCallback([&](UINT width, UINT height)
+        {
+            renderer->OnResize(width, height);
+        });
+
         const int result = _app.UpdateLoop([&]()
         {
             const HRESULT updateResult = renderer->OnRender();

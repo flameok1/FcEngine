@@ -1,4 +1,7 @@
 #include "Dx12Core.h"
+#include <imgui.h>
+#include <imgui_impl_win32.h>
+#include <imgui_impl_dx12.h>
 #include <windows.h>
 #include <algorithm>
 #include <fstream>
@@ -602,11 +605,11 @@ namespace FDX
 
         std::vector<char> vertexShader;
         std::vector<char> pixelShader;
-        if (FAILED(hr = ReadShaderFile(L"scene_vs.cso", vertexShader)))
+        if (FAILED(hr = ReadShaderFile(L"Assets\\Cso\\scene_vs.cso", vertexShader)))
         {
             return hr;
         }
-        if (FAILED(hr = ReadShaderFile(L"scene_ps.cso", pixelShader)))
+        if (FAILED(hr = ReadShaderFile(L"Assets\\Cso\\scene_ps.cso", pixelShader)))
         {
             return hr;
         }
@@ -743,7 +746,10 @@ namespace FDX
 
     void Dx12Core::UpdateCamera(float deltaSeconds)
     {
-        if (GetForegroundWindow() == _hWnd && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0)
+        const bool captureMouse = ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
+        const bool captureKeyboard = ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureKeyboard;
+
+        if (!captureMouse && GetForegroundWindow() == _hWnd && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0)
         {
             POINT mousePosition;
             if (GetCursorPos(&mousePosition) && ScreenToClient(_hWnd, &mousePosition))
@@ -763,7 +769,7 @@ namespace FDX
             m_hasMousePosition = false;
         }
 
-        const bool isFocused = GetForegroundWindow() == _hWnd;
+        const bool isFocused = !captureKeyboard && GetForegroundWindow() == _hWnd;
         const float forwardInput = isFocused
             ? ((GetAsyncKeyState('W') & 0x8000) != 0 ? 1.0f : 0.0f) -
               ((GetAsyncKeyState('S') & 0x8000) != 0 ? 1.0f : 0.0f)
@@ -791,9 +797,105 @@ namespace FDX
         }
     }
 
+    HRESULT Dx12Core::InitImGui()
+    {
+        D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
+        srvHeapDesc.NumDescriptors = 64;
+        srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        ThrowIfFailed(_device->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&m_srvHeap)));
+        m_srvDescriptorSize = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        m_nextSrvIndex = 0;
+        m_freeSrvIndices.clear();
+
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        ImGui::StyleColorsDark();
+
+        if (!ImGui_ImplWin32_Init(_hWnd))
+        {
+            return E_FAIL;
+        }
+
+        ImGui_ImplDX12_InitInfo initInfo = {};
+        initInfo.Device = _device.Get();
+        initInfo.CommandQueue = _commandQueue.Get();
+        initInfo.NumFramesInFlight = FrameCount;
+        initInfo.RTVFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+        initInfo.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+        initInfo.SrvDescriptorHeap = m_srvHeap.Get();
+        initInfo.UserData = this;
+        initInfo.SrvDescriptorAllocFn = [](
+            ImGui_ImplDX12_InitInfo* info,
+            D3D12_CPU_DESCRIPTOR_HANDLE* outCpuDescHandle,
+            D3D12_GPU_DESCRIPTOR_HANDLE* outGpuDescHandle)
+        {
+            auto* core = static_cast<Dx12Core*>(info->UserData);
+            UINT index = 0;
+            if (!core->m_freeSrvIndices.empty())
+            {
+                index = core->m_freeSrvIndices.back();
+                core->m_freeSrvIndices.pop_back();
+            }
+            else
+            {
+                index = core->m_nextSrvIndex++;
+            }
+            CD3DX12_CPU_DESCRIPTOR_HANDLE cpuHandle(
+                core->m_srvHeap->GetCPUDescriptorHandleForHeapStart(),
+                static_cast<INT>(index),
+                core->m_srvDescriptorSize);
+            CD3DX12_GPU_DESCRIPTOR_HANDLE gpuHandle(
+                core->m_srvHeap->GetGPUDescriptorHandleForHeapStart(),
+                static_cast<INT>(index),
+                core->m_srvDescriptorSize);
+            *outCpuDescHandle = cpuHandle;
+            *outGpuDescHandle = gpuHandle;
+        };
+        initInfo.SrvDescriptorFreeFn = [](
+            ImGui_ImplDX12_InitInfo* info,
+            D3D12_CPU_DESCRIPTOR_HANDLE cpuDescHandle,
+            D3D12_GPU_DESCRIPTOR_HANDLE)
+        {
+            auto* core = static_cast<Dx12Core*>(info->UserData);
+            const SIZE_T startPtr = core->m_srvHeap->GetCPUDescriptorHandleForHeapStart().ptr;
+            if (cpuDescHandle.ptr >= startPtr && core->m_srvDescriptorSize > 0)
+            {
+                const UINT index = static_cast<UINT>((cpuDescHandle.ptr - startPtr) / core->m_srvDescriptorSize);
+                core->m_freeSrvIndices.push_back(index);
+            }
+        };
+
+        if (!ImGui_ImplDX12_Init(&initInfo))
+        {
+            ImGui_ImplWin32_Shutdown();
+            ImGui::DestroyContext();
+            return E_FAIL;
+        }
+
+        m_imguiInitialized = true;
+        return S_OK;
+    }
+
     HRESULT Dx12Core::OnInit()
     {
-        return InitDevice();
+        HRESULT hr = InitDevice();
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        return InitImGui();
+    }
+
+    HRESULT Dx12Core::OnResize(UINT width, UINT height)
+    {
+        if (!_swapChain || !m_fence || !m_fenceEvent)
+        {
+            return S_OK;
+        }
+        return ResizeSwapChain(width, height);
     }
 
     HRESULT Dx12Core::OnRender()
@@ -822,6 +924,22 @@ namespace FDX
             : (std::min)(static_cast<float>(currentTime - m_previousFrameTime) / 1000.0f, 0.1f);
         m_previousFrameTime = currentTime;
         UpdateCamera(deltaSeconds);
+
+        if (m_imguiInitialized)
+        {
+            ImGui_ImplDX12_NewFrame();
+            ImGui_ImplWin32_NewFrame();
+            ImGui::NewFrame();
+            ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
+
+            ImGui::Begin("FcEngine Status");
+            ImGui::Text("Milestone 1: ImGui Docking + DXC Ready");
+            ImGui::Text("Resolution: %ux%u", _width, _height);
+            ImGui::Text("FPS: %.1f (%.2f ms)", ImGui::GetIO().Framerate, 1000.0f / (std::max)(ImGui::GetIO().Framerate, 1.0f));
+            ImGui::End();
+
+            ImGui::Render();
+        }
 
         if (m_fence->GetCompletedValue() < m_frameFenceValues[_frameIndex])
         {
@@ -931,6 +1049,13 @@ namespace FDX
             m_commandList->DrawInstanced(model.vertexCount, 1, 0, 0);
         }
 
+        if (m_imguiInitialized)
+        {
+            ID3D12DescriptorHeap* descriptorHeaps[] = { m_srvHeap.Get() };
+            m_commandList->SetDescriptorHeaps(_countof(descriptorHeaps), descriptorHeaps);
+            ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), m_commandList.Get());
+        }
+
         barrier = CD3DX12_RESOURCE_BARRIER::Transition(
             _renderTargets[_frameIndex].Get(),
             D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -977,6 +1102,13 @@ namespace FDX
         {
             m_lightConstantsBuffer->Unmap(0, nullptr);
             m_mappedLightConstants = nullptr;
+        }
+        if (m_imguiInitialized)
+        {
+            ImGui_ImplDX12_Shutdown();
+            ImGui_ImplWin32_Shutdown();
+            ImGui::DestroyContext();
+            m_imguiInitialized = false;
         }
         if (m_fenceEvent)
         {
