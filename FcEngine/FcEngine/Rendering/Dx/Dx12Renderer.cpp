@@ -617,18 +617,18 @@ namespace FcEngine::Rendering::Dx12
             std::vector<PointLight> pointLights;
             scene.CollectPointLights(pointLights, elapsedSeconds);
             *m_mappedLightConstants = {};
-            m_mappedLightConstants->keyLightDirectionIntensity = XMFLOAT4(scene.keyLightDirectionIntensity.x, scene.keyLightDirectionIntensity.y, scene.keyLightDirectionIntensity.z, scene.keyLightDirectionIntensity.w);
-            m_mappedLightConstants->keyLightColor = XMFLOAT4(scene.keyLightColor.x, scene.keyLightColor.y, scene.keyLightColor.z, scene.keyLightColor.w);
-            m_mappedLightConstants->fillLightDirectionIntensity = XMFLOAT4(scene.fillLightDirectionIntensity.x, scene.fillLightDirectionIntensity.y, scene.fillLightDirectionIntensity.z, scene.fillLightDirectionIntensity.w);
-            m_mappedLightConstants->fillLightColor = XMFLOAT4(scene.fillLightColor.x, scene.fillLightColor.y, scene.fillLightColor.z, scene.fillLightColor.w);
+            m_mappedLightConstants->keyLightDirectionIntensity = scene.keyLightDirectionIntensity;
+            m_mappedLightConstants->keyLightColor = scene.keyLightColor;
+            m_mappedLightConstants->fillLightDirectionIntensity = scene.fillLightDirectionIntensity;
+            m_mappedLightConstants->fillLightColor = scene.fillLightColor;
             const size_t lightCount = (std::min)(pointLights.size(), static_cast<size_t>(3));
             for (size_t i = 0; i < lightCount; ++i)
             {
                 const PointLight& light = pointLights[i];
                 m_mappedLightConstants->pointLightPositionIntensity[i] =
-                    XMFLOAT4(light.position.x, light.position.y, light.position.z, light.intensity);
+                    { light.position.x, light.position.y, light.position.z, light.intensity };
                 m_mappedLightConstants->pointLightColorRadius[i] =
-                    XMFLOAT4(light.color.x, light.color.y, light.color.z, light.radius);
+                    { light.color.x, light.color.y, light.color.z, light.radius };
             }
         }
 
