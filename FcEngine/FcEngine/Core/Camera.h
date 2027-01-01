@@ -1,9 +1,9 @@
 #pragma once
 
-#include "InputState.h"
-#include "../Math/Math.h"
+#include "../InputState.h"
+#include "Math.h"
 
-namespace FDX
+namespace FcEngine::Core
 {
     struct Camera
     {

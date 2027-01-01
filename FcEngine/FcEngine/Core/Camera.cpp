@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace FDX
+namespace FcEngine::Core
 {
     void Camera::Update(const FcEngine::InputState& input, float deltaSeconds)
     {

@@ -6,7 +6,7 @@
 
 using FMath::Vector3; using FMath::Vector4;
 
-namespace FDX
+namespace FcEngine::Core
 {
 	bool LoadObjMesh(const std::string& filePath, const Vector4& color, MeshData& outMesh)
 	{

@@ -1,6 +1,6 @@
 # Milestone A: Windows scene baseline
 
-This checklist records the current default scene and interaction contract for comparing renderer changes. The source of truth for values is `CreateDefaultScene()` in `FcEngine/Dx/Scene.cpp`.
+This checklist records the current default scene and interaction contract for comparing renderer changes. The source of truth for values is `CreateDefaultScene()` in `FcEngine/Core/Scene.cpp`.
 
 ## Scene and view
 

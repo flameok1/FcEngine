@@ -1,11 +1,11 @@
 #pragma once
 
-#include "../Math/Math.h"
+#include "Math.h"
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace FDX
+namespace FcEngine::Core
 {
 	struct SceneVertex
 	{

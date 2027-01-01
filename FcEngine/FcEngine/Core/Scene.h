@@ -1,12 +1,12 @@
 #pragma once
 
-#include "../Math/Math.h"
+#include "Math.h"
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
-namespace FDX
+namespace FcEngine::Core
 {
 	enum class ModelId : unsigned int
 	{

@@ -11,12 +11,6 @@
 
 namespace FcEngine
 {
-    enum class RenderBackend
-    {
-        DirectX12,
-        OpenGL
-    };
-
     class FEngine
     {
     public:
@@ -27,8 +21,7 @@ namespace FcEngine
             HINSTANCE hInstance,
             const WCHAR* pTitle,
             const WCHAR* pWindowClass,
-            int nCmdShow,
-            RenderBackend backend);
+            int nCmdShow);
 
     private:
         std::unique_ptr<FWin::FWin32App> _app;

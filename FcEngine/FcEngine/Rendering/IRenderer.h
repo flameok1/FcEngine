@@ -1,13 +1,13 @@
 #pragma once
 
-#include "Camera.h"
+#include "../Core/Camera.h"
 #include "RenderSettings.h"
-#include "Scene.h"
+#include "../Core/Scene.h"
 #include <cstdint>
 
 struct ImDrawData;
 
-namespace FDX
+namespace FcEngine::Rendering
 {
     // Backend-owned viewport image reference. The token is interpreted only by
     // the UI renderer adapter; generation changes whenever the image is rebuilt.
@@ -19,10 +19,10 @@ namespace FDX
         explicit operator bool() const { return token != 0; }
     };
 
-    class IRenderBackend
+    class IRenderer
     {
     public:
-        virtual ~IRenderBackend() = default;
+        virtual ~IRenderer() = default;
 
         virtual bool Initialize(void* nativeWindowHandle, uint32_t width, uint32_t height) = 0;
         virtual void Shutdown() = 0;
@@ -32,8 +32,8 @@ namespace FDX
 
         virtual void BeginFrame() = 0;
         virtual void RenderScene(
-            const Scene& scene,
-            const Camera& camera,
+            const Core::Scene& scene,
+            const Core::Camera& camera,
             const RenderSettings& settings,
             float elapsedSeconds) = 0;
         virtual void RenderUI(ImDrawData* drawData) = 0;

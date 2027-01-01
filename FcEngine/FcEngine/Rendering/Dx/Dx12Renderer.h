@@ -1,8 +1,8 @@
 #pragma once
 
 #include "DxCoreBase.h"
-#include "IRenderBackend.h"
-#include "Model.h"
+#include "../IRenderer.h"
+#include "../../Core/Model.h"
 
 #include <wrl.h>
 using Microsoft::WRL::ComPtr;
@@ -30,7 +30,7 @@ using Microsoft::WRL::ComPtr;
 #pragma comment (lib, "DXGI.lib")
 #pragma comment (lib, "D3D12.lib")
 
-namespace FDX
+namespace FcEngine::Rendering::Dx12
 {
 	struct Dx12Model
 	{
@@ -40,15 +40,15 @@ namespace FDX
 	};
 
 	/// <summary>
-	/// DirectX 12 rendering backend implementing IRenderBackend with offscreen viewport support.
+	/// DirectX 12 renderer implementing IRenderer with offscreen viewport support.
 	/// </summary>
-	class Dx12Core : public DxCoreBase, public IRenderBackend
+	class Dx12Renderer : public DxCoreBase, public FcEngine::Rendering::IRenderer
 	{
 	public:
-		Dx12Core();
-		~Dx12Core() override;
+		Dx12Renderer();
+		~Dx12Renderer() override;
 
-		// IRenderBackend
+		// IRenderer
 		bool Initialize(void* nativeWindowHandle, uint32_t width, uint32_t height) override;
 		void Shutdown() override;
 		void Resize(uint32_t width, uint32_t height) override;
@@ -56,8 +56,8 @@ namespace FDX
 
 		void BeginFrame() override;
 		void RenderScene(
-			const Scene& scene,
-			const Camera& camera,
+			const Core::Scene& scene,
+			const Core::Camera& camera,
 			const RenderSettings& settings,
 			float elapsedSeconds) override;
 		void RenderUI(ImDrawData* drawData) override;
@@ -89,7 +89,7 @@ namespace FDX
 		void CreateDepthStencilResources(uint32_t width, uint32_t height);
 		void ResizeSwapChain(uint32_t width, uint32_t height);
 		void WaitForGpu();
-		void UploadMesh(const MeshData& mesh, Dx12Model& outModel);
+		void UploadMesh(const Core::MeshData& mesh, Dx12Model& outModel);
 		void CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer);
 		void TransitionViewportResource(D3D12_RESOURCE_STATES targetState);
 
@@ -120,7 +120,7 @@ namespace FDX
 		uint64_t m_viewportGeneration = 0;
 
 		ComPtr<ID3D12Resource> m_lightConstantsBuffer;
-		SceneLightConstants* m_mappedLightConstants = nullptr;
+		Core::SceneLightConstants* m_mappedLightConstants = nullptr;
 
 		UINT _rtvDescriptorSize = 0;
 		UINT m_srvDescriptorSize = 0;

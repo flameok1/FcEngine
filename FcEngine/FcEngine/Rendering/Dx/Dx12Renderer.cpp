@@ -1,4 +1,4 @@
-#include "Dx12Core.h"
+#include "Dx12Renderer.h"
 #include <imgui.h>
 #include <imgui_impl_dx12.h>
 #include <algorithm>
@@ -73,20 +73,22 @@ namespace
     }
 }
 
-namespace FDX
+namespace FcEngine::Rendering::Dx12
 {
-    Dx12Core::Dx12Core()
+    using namespace FcEngine::Core;
+
+    Dx12Renderer::Dx12Renderer()
         : DxCoreBase(1280, 800, L"DX12 Render Scene", nullptr)
     {
         m_capabilities.backendName = "DirectX 12";
     }
 
-    Dx12Core::~Dx12Core()
+    Dx12Renderer::~Dx12Renderer()
     {
         Shutdown();
     }
 
-    bool Dx12Core::Initialize(void* nativeWindowHandle, uint32_t width, uint32_t height)
+    bool Dx12Renderer::Initialize(void* nativeWindowHandle, uint32_t width, uint32_t height)
     {
         _hWnd = static_cast<HWND>(nativeWindowHandle);
         _width = (std::max)(width, 1u);
@@ -109,7 +111,7 @@ namespace FDX
         }
     }
 
-    void Dx12Core::Shutdown()
+    void Dx12Renderer::Shutdown()
     {
         WaitForGpu();
 
@@ -150,7 +152,7 @@ namespace FDX
         }
     }
 
-    void Dx12Core::InitDevice()
+    void Dx12Renderer::InitDevice()
     {
         UINT dxgiFactoryFlags = 0;
 #if defined(_DEBUG)
@@ -248,7 +250,7 @@ namespace FDX
         }
     }
 
-    void Dx12Core::CreateDescriptorHeaps()
+    void Dx12Renderer::CreateDescriptorHeaps()
     {
         // RTV Heap: SwapChain backbuffers [0..FrameCount-1] + Offscreen viewport [FrameCount]
         D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc = {};
@@ -276,7 +278,7 @@ namespace FDX
         m_freeSrvIndices.clear();
     }
 
-    void Dx12Core::CreateSwapChainRenderTargetViews()
+    void Dx12Renderer::CreateSwapChainRenderTargetViews()
     {
         CD3DX12_CPU_DESCRIPTOR_HANDLE rtvHandle(_rtvHeap->GetCPUDescriptorHandleForHeapStart());
         for (UINT n = 0; n < FrameCount; ++n)
@@ -287,7 +289,7 @@ namespace FDX
         }
     }
 
-    void Dx12Core::CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer)
+    void Dx12Renderer::CreateUploadBuffer(const void* data, UINT size, ComPtr<ID3D12Resource>& buffer)
     {
         D3D12_HEAP_PROPERTIES heapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
         D3D12_RESOURCE_DESC resourceDesc = CD3DX12_RESOURCE_DESC::Buffer(size);
@@ -306,7 +308,7 @@ namespace FDX
         buffer->Unmap(0, nullptr);
     }
 
-    void Dx12Core::UploadMesh(const MeshData& mesh, Dx12Model& outModel)
+    void Dx12Renderer::UploadMesh(const Core::MeshData& mesh, Dx12Model& outModel)
     {
         if (mesh.vertices.empty())
         {
@@ -320,7 +322,7 @@ namespace FDX
         outModel.vertexBufferView.SizeInBytes = bufferSize;
     }
 
-    void Dx12Core::InitPipelineAndModels()
+    void Dx12Renderer::InitPipelineAndModels()
     {
         D3D12_HEAP_PROPERTIES lightHeapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
         D3D12_RESOURCE_DESC lightBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
@@ -407,7 +409,7 @@ namespace FDX
         UploadMesh(CreateFloorMesh(), m_models[static_cast<size_t>(ModelId::Floor)]);
     }
 
-    void Dx12Core::CreateDepthStencilResources(uint32_t width, uint32_t height)
+    void Dx12Renderer::CreateDepthStencilResources(uint32_t width, uint32_t height)
     {
         D3D12_CLEAR_VALUE depthClearValue = {};
         depthClearValue.Format = DXGI_FORMAT_D32_FLOAT;
@@ -437,7 +439,7 @@ namespace FDX
             m_dsvHeap->GetCPUDescriptorHandleForHeapStart());
     }
 
-    void Dx12Core::CreateViewportResources(uint32_t width, uint32_t height)
+    void Dx12Renderer::CreateViewportResources(uint32_t width, uint32_t height)
     {
         width = (std::max)(width, 1u);
         height = (std::max)(height, 1u);
@@ -514,7 +516,7 @@ namespace FDX
         CreateDepthStencilResources(width, height);
     }
 
-    void Dx12Core::WaitForGpu()
+    void Dx12Renderer::WaitForGpu()
     {
         if (!_commandQueue || !m_fence || !m_fenceEvent)
         {
@@ -529,7 +531,7 @@ namespace FDX
         }
     }
 
-    void Dx12Core::ResizeSwapChain(uint32_t width, uint32_t height)
+    void Dx12Renderer::ResizeSwapChain(uint32_t width, uint32_t height)
     {
         if (!_swapChain || width == 0 || height == 0 || (width == _width && height == _height))
         {
@@ -553,7 +555,7 @@ namespace FDX
         CreateSwapChainRenderTargetViews();
     }
 
-    void Dx12Core::Resize(uint32_t width, uint32_t height)
+    void Dx12Renderer::Resize(uint32_t width, uint32_t height)
     {
         if (width == 0 || height == 0)
         {
@@ -562,7 +564,7 @@ namespace FDX
         ResizeSwapChain(width, height);
     }
 
-    void Dx12Core::ResizeViewport(uint32_t width, uint32_t height)
+    void Dx12Renderer::ResizeViewport(uint32_t width, uint32_t height)
     {
         if (!_device || width == 0 || height == 0)
         {
@@ -571,7 +573,7 @@ namespace FDX
         CreateViewportResources(width, height);
     }
 
-    void Dx12Core::TransitionViewportResource(D3D12_RESOURCE_STATES targetState)
+    void Dx12Renderer::TransitionViewportResource(D3D12_RESOURCE_STATES targetState)
     {
         if (m_viewportResourceState == targetState)
         {
@@ -585,7 +587,7 @@ namespace FDX
         m_viewportResourceState = targetState;
     }
 
-    void Dx12Core::BeginFrame()
+    void Dx12Renderer::BeginFrame()
     {
         if (m_fence->GetCompletedValue() < m_frameFenceValues[_frameIndex])
         {
@@ -598,9 +600,9 @@ namespace FDX
         m_frameOpen = true;
     }
 
-    void Dx12Core::RenderScene(
-        const Scene& scene,
-        const Camera& camera,
+    void Dx12Renderer::RenderScene(
+        const Core::Scene& scene,
+        const Core::Camera& camera,
         const RenderSettings& settings,
         float elapsedSeconds)
     {
@@ -706,7 +708,7 @@ namespace FDX
         TransitionViewportResource(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 
-    void Dx12Core::RenderUI(ImDrawData* drawData)
+    void Dx12Renderer::RenderUI(ImDrawData* drawData)
     {
         if (!m_frameOpen)
         {
@@ -746,7 +748,7 @@ namespace FDX
         m_commandList->ResourceBarrier(1, &toPresent);
     }
 
-    void Dx12Core::EndFrame()
+    void Dx12Renderer::EndFrame()
     {
         if (!m_frameOpen)
         {
@@ -766,7 +768,7 @@ namespace FDX
         _frameIndex = _swapChain->GetCurrentBackBufferIndex();
     }
 
-    ViewportImageHandle Dx12Core::GetViewportTextureHandle() const
+    ViewportImageHandle Dx12Renderer::GetViewportTextureHandle() const
     {
         if (!m_srvHeap || !m_viewportColorTexture)
         {
@@ -779,7 +781,7 @@ namespace FDX
         return { static_cast<uintptr_t>(gpuHandle.ptr), m_viewportGeneration };
     }
 
-    bool Dx12Core::InitImGuiBackend()
+    bool Dx12Renderer::InitImGuiBackend()
     {
         if (m_imguiBackendInitialized)
         {
@@ -803,7 +805,7 @@ namespace FDX
             D3D12_CPU_DESCRIPTOR_HANDLE* outCpuDescHandle,
             D3D12_GPU_DESCRIPTOR_HANDLE* outGpuDescHandle)
         {
-            auto* core = static_cast<Dx12Core*>(info->UserData);
+            auto* core = static_cast<Dx12Renderer*>(info->UserData);
             UINT index = 0;
             if (!core->m_freeSrvIndices.empty())
             {
@@ -830,7 +832,7 @@ namespace FDX
             D3D12_CPU_DESCRIPTOR_HANDLE cpuDescHandle,
             D3D12_GPU_DESCRIPTOR_HANDLE)
         {
-            auto* core = static_cast<Dx12Core*>(info->UserData);
+            auto* core = static_cast<Dx12Renderer*>(info->UserData);
             const SIZE_T startPtr = core->m_srvHeap->GetCPUDescriptorHandleForHeapStart().ptr;
             if (cpuDescHandle.ptr >= startPtr && core->m_srvDescriptorSize > 0)
             {
@@ -851,7 +853,7 @@ namespace FDX
         return true;
     }
 
-    void Dx12Core::ShutdownImGuiBackend()
+    void Dx12Renderer::ShutdownImGuiBackend()
     {
         if (m_imguiBackendInitialized)
         {
@@ -860,7 +862,7 @@ namespace FDX
         }
     }
 
-    void Dx12Core::NewFrameImGuiBackend()
+    void Dx12Renderer::NewFrameImGuiBackend()
     {
         if (m_imguiBackendInitialized)
         {
@@ -869,7 +871,7 @@ namespace FDX
     }
 
     _Use_decl_annotations_
-    void Dx12Core::GetHardwareAdapter(
+    void Dx12Renderer::GetHardwareAdapter(
         IDXGIFactory1* pFactory,
         IDXGIAdapter1** ppAdapter,
         bool requestHighPerformanceAdapter)

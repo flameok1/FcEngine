@@ -3,21 +3,23 @@ add_library(FcEngine SHARED
   "FcEngine.cpp"
   "FcEngine.h"
   "InputState.h"
-  "Math/Math.h"
+  "Core/Math.h"
+  "Core/Camera.cpp"
+  "Core/Camera.h"
+  "Core/Model.cpp"
+  "Core/Model.h"
+  "Core/Scene.cpp"
+  "Core/Scene.h"
   "FWin/FWin32App.cpp"
   "FWin/FWin32App.h"
-  "Dx/Camera.cpp"
-  "Dx/Camera.h"
-  "Dx/DxCoreBase.cpp"
-  "Dx/DxCoreBase.h"
-  "Dx/Dx12Core.cpp"
-  "Dx/Dx12Core.h"
-  "Dx/IRenderBackend.h"
-  "Dx/Model.cpp"
-  "Dx/Model.h"
-  "Dx/RenderSettings.h"
-  "Dx/Scene.cpp"
-  "Dx/Scene.h"
+  "Rendering/IRenderer.h"
+  "Rendering/RendererFactory.h"
+  "Rendering/RenderSettings.h"
+  "Rendering/Dx/DxCoreBase.cpp"
+  "Rendering/Dx/DxCoreBase.h"
+  "Rendering/Dx/Dx12Renderer.cpp"
+  "Rendering/Dx/Dx12Renderer.h"
+  "Rendering/Dx/RendererFactory.cpp"
 )
 
 target_compile_definitions(FcEngine PRIVATE FCENGINE_EXPORTS)
@@ -35,7 +37,7 @@ target_link_libraries(FcEngine PUBLIC
 
 fc_compile_dxil_shader(
   FcEngine
-  "${CMAKE_CURRENT_SOURCE_DIR}/Dx/raytracing.hlsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Rendering/Dx/raytracing.hlsl"
   "raytracing.dxil"
   "lib_6_3"
 )

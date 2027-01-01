@@ -7,7 +7,7 @@
 
 namespace { std::atomic<uint64_t> nextGameObjectId{1}; }
 
-namespace FDX
+namespace FcEngine::Core
 {
 	GameObject::GameObject(std::string name)
 		: m_id(nextGameObjectId++), m_name(std::move(name))

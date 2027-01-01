@@ -1,9 +1,9 @@
 #include "FcEngine.h"
-#include "Dx/Camera.h"
-#include "Dx/Dx12Core.h"
-#include "Dx/IRenderBackend.h"
-#include "Dx/RenderSettings.h"
-#include "Dx/Scene.h"
+#include "Core/Camera.h"
+#include "Rendering/IRenderer.h"
+#include "Rendering/RendererFactory.h"
+#include "Rendering/RenderSettings.h"
+#include "Core/Scene.h"
 #include "../FcEditor/EditorUI.h"
 
 #include <imgui.h>
@@ -25,22 +25,14 @@ namespace FcEngine
         HINSTANCE hInstance,
         const WCHAR* pTitle,
         const WCHAR* pWindowClass,
-        int nCmdShow,
-        RenderBackend backend)
+        int nCmdShow)
     {
-        if (backend != RenderBackend::DirectX12)
-        {
-            MessageBoxW(nullptr, L"The selected rendering backend is not implemented.",
-                pTitle, MB_OK | MB_ICONERROR);
-            return static_cast<int>(E_NOTIMPL);
-        }
-
         if (!_app->Init(hInstance, pTitle, pWindowClass, nCmdShow))
         {
             return FALSE;
         }
 
-        std::unique_ptr<FDX::IRenderBackend> renderer = std::make_unique<FDX::Dx12Core>();
+        std::unique_ptr<Rendering::IRenderer> renderer = Rendering::CreateRenderer();
         uint32_t initialWidth = 1280;
         uint32_t initialHeight = 800;
         _app->GetClientSize(initialWidth, initialHeight);
@@ -74,10 +66,10 @@ namespace FcEngine
             renderer->Resize(width, height);
         });
 
-        FDX::Scene scene = FDX::CreateDefaultScene();
-        FDX::Camera camera;
-        FDX::RenderSettings renderSettings;
-        const FDX::BackendCapabilities capabilities = renderer->GetCapabilities();
+        Core::Scene scene = Core::CreateDefaultScene();
+        Core::Camera camera;
+        Rendering::RenderSettings renderSettings;
+        const Rendering::BackendCapabilities capabilities = renderer->GetCapabilities();
         renderSettings.rayTracingSupported = capabilities.supportsRayTracing;
         renderSettings.SyncMode(false);
 
@@ -105,7 +97,7 @@ namespace FcEngine
             ImGui_ImplWin32_NewFrame();
             ImGui::NewFrame();
 
-            const bool wasPlaying = renderSettings.mode == FDX::EngineMode::Play;
+            const bool wasPlaying = renderSettings.mode == Rendering::EngineMode::Play;
             bool isPlaying = wasPlaying;
             FcEditor::EditorFrameInfo editorFrame;
             editorFrame.backendName = capabilities.backendName.c_str();
@@ -113,7 +105,7 @@ namespace FcEngine
             editorFrame.supportsRayTracing = capabilities.supportsRayTracing;
             editorFrame.rayTracingActive = &renderSettings.rayTracingActive;
             editorFrame.isPlaying = &isPlaying;
-            const FDX::ViewportImageHandle viewportImage = renderer->GetViewportTextureHandle();
+            const Rendering::ViewportImageHandle viewportImage = renderer->GetViewportTextureHandle();
             editorFrame.viewportTextureToken = viewportImage.token;
             editorFrame.viewportWidth = renderer->GetViewportWidth();
             editorFrame.viewportHeight = renderer->GetViewportHeight();
@@ -126,7 +118,7 @@ namespace FcEngine
             const bool allowCameraControl = FcEditor::DrawEditorUI(editorFrame);
             if (isPlaying != wasPlaying)
             {
-                renderSettings.mode = isPlaying ? FDX::EngineMode::Play : FDX::EngineMode::Edit;
+                renderSettings.mode = isPlaying ? Rendering::EngineMode::Play : Rendering::EngineMode::Edit;
                 renderSettings.SyncMode(true);
             }
 

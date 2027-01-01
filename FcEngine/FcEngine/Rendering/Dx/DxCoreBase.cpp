@@ -1,7 +1,7 @@
 #include "DxCoreBase.h"
 
 
-namespace FDX
+namespace FcEngine::Rendering::Dx12
 {
 	DxCoreBase::DxCoreBase(UINT width, UINT height, std::wstring name, HWND wnd) :
 		_width(width),

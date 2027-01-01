@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace FDX
+namespace FcEngine::Rendering
 {
     enum class EngineMode
     {

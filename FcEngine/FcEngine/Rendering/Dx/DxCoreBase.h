@@ -5,7 +5,7 @@
 
 typedef unsigned int UINT;
 
-namespace FDX
+namespace FcEngine::Rendering::Dx12
 {
 
 	class DxCoreBase

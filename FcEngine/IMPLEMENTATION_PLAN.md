@@ -10,7 +10,7 @@
 
 - **建置系統**：CMake + Ninja（[CMakeLists.txt](file:///d:/git/FcEngine/FcEngine/CMakeLists.txt)、[CMakePresets.json](file:///d:/git/FcEngine/FcEngine/CMakePresets.json)），已透過 `FetchContent` 引入 `DirectX-Headers v1.614.1`，編譯目標為 `FcEngine`（Shared Library）與 `FcEditor`（Win32 Executable）。
 - **視窗與引擎入口**：`FcEngine::FEngine` 與 `FWin::FWin32App`（[FcEngine.h](file:///d:/git/FcEngine/FcEngine/FcEngine/FcEngine.h)、[FWin32App.h](file:///d:/git/FcEngine/FcEngine/FcEngine/FWin/FWin32App.h)）已建立基本視窗訊息迴圈與 `OnRender()` 呼叫。
-- **渲染與場景基礎**：`FDX::Dx12Core`（[Dx12Core.h](file:///d:/git/FcEngine/FcEngine/FcEngine/Dx/Dx12Core.h)）已實作 DX12 光柵化管線、OBJ 模型載入、內建幾何體（Cube / Sphere / Cylinder / Floor / Torus）、自由攝影機移動（WASD + 滑鼠），以及 [Scene.h](file:///d:/git/FcEngine/FcEngine/FcEngine/Dx/Scene.h) 中的 `Scene`、`GameObject` 樹狀階層、`Transform`、`PointLight` 與 `CreateDefaultScene()`。
+- **渲染與場景基礎**：`FcEngine::Rendering::Dx12::Dx12Renderer`（[Dx12Renderer.h](file:///d:/git/FcEngine/FcEngine/FcEngine/Rendering/Dx/Dx12Renderer.h)）已實作 DX12 光柵化管線、OBJ 模型載入、內建幾何體（Cube / Sphere / Cylinder / Floor / Torus）、自由攝影機移動（WASD + 滑鼠），以及 [Scene.h](file:///d:/git/FcEngine/FcEngine/FcEngine/Core/Scene.h) 中的 `Scene`、`GameObject` 樹狀階層、`Transform`、`PointLight` 與 `CreateDefaultScene()`。
 - **Windows 目前缺少/未完成項目**：
   1. **完整 Unity 風格 Editor**：已有 Docking、Scene View、status 與 Play/Stop 雛形；Hierarchy、Inspector、完整 Toolbar/Console 尚未完成。
   2. **DXR 真正渲染管線**：目前程式會查詢 DXR capability，但尚未看到 BLAS/TLAS、RTPSO/SBT 和 `DispatchRays()` 場景路徑；Ray Tracing 開關目前不能視為完整功能。
@@ -37,15 +37,15 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
   │     ├── Win32Platform
   │     └── GLFW/CocoaPlatform
   ├── EngineCore (Scene、GameObject、Camera、MeshData、RenderSettings)
-  └── IRenderBackend
-        ├── Dx12Renderer (Windows；Raster + optional DXR)
+  └── IRenderer
+        ├── DxRenderer (Windows；Raster + optional DXR)
         └── MetalRenderer (macOS；Raster)
 ```
 
 - **EngineCore** 只放 CPU 端資料與平台無關邏輯，不包含 `d3d12.h`、Metal/Objective-C 型別、Win32 handle 或 ImGui backend header。`Scene` / `GameObject` 提供唯讀走訪器和穩定 ID；GPU 資源由 renderer 管理。
-- **數學**：建立 `FcEngine/Math/` 平台無關數學 API（`Vector2/3/4`、`Quaternion`、`Matrix4` 及必要運算），`Transform`、`Camera`、Scene 常數改用它。DX12/Metal shader ABI 的打包與矩陣轉換只在 renderer 邊界做。保留現有左手座標系、角度單位、透視範圍和物件 transform 語義，先避免畫面鏡像或深度差異；不可在通用 header 暴露 `XMFLOAT*` / `XMMATRIX`。第一步先盤點現有矩陣乘法與轉置，再固定一套明確規約，不能只因 GLM 或 Metal 慣例而直接改座標系。
+- **數學**：建立 `FcEngine/Core/` 平台無關數學 API（`Vector2/3/4`、`Quaternion`、`Matrix4` 及必要運算），`Transform`、`Camera`、Scene 常數改用它。DX12/Metal shader ABI 的打包與矩陣轉換只在 renderer 邊界做。保留現有左手座標系、角度單位、透視範圍和物件 transform 語義，先避免畫面鏡像或深度差異；不可在通用 header 暴露 `XMFLOAT*` / `XMMATRIX`。第一步先盤點現有矩陣乘法與轉置，再固定一套明確規約，不能只因 GLM 或 Metal 慣例而直接改座標系。
 - **幾何與材質**：`MeshData`、頂點、索引、材質參數是 CPU 共用資料。每個 renderer 私有持有 GPU buffer/texture/pipeline；不把 DX12 `ComPtr`、Metal `id<MTLResource>` 或裸 GPU 指標塞進 `Model` / `Scene`。
-- **渲染介面**：`IRenderBackend` 管理 initialize/resize/frame、scene render、capabilities 和 viewport 輸出。以明確的 viewport texture handle/操作描述取代不透明 `void*`；平台 backend 負責將自己的 texture 接到對應 ImGui renderer。避免把 `GLuint` 或 `ImTextureID` 當作跨平台資源型別。
+- **渲染介面**：`IRenderer` 管理 initialize/resize/frame、scene render、capabilities 和 viewport 輸出。以明確的 viewport texture handle/操作描述取代不透明 `void*`；平台 backend 負責將自己的 texture 接到對應 ImGui renderer。避免把 `GLuint` 或 `ImTextureID` 當作跨平台資源型別。
 - **UI**：Hierarchy、Scene View、Inspector、Toolbar、Console 與 Play/Edit 狀態放在共用 `EditorUI`，平台入口只建立視窗、輸入和 graphics backend。ImGui GLFW/Metal、Win32/DX12 glue 留在平台 adapter，不在兩份 main 裡複製面板邏輯。
 - **shader**：先以同一份 shader 行為規格維護 HLSL(DX12) 與 MSL(Metal) 兩份 raster shader，並共用已命名的常數資料布局測試/檢查。不要把 DXR shader 假設可直接翻譯到 Metal；Metal backend 初版宣告不支援 RT，DX12 繼續使用 DXR shader。
 - **資產與路徑**：核心資產識別使用 UTF-8 相對路徑/資產 ID；OS 檔案開啟及路徑解析留在 platform/asset 層。移除以 `std::wstring` 作為共用 API 的要求，避免 macOS 檔案載入不相容。
@@ -53,9 +53,9 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
 
 ### 2.3 需要先處理的後端設計問題
 
-1. 目前 `Scene.h` / `Camera.h` include DirectXMath；Apple SDK 不提供它，這會在編譯共用場景前就卡住 Metal target。
-2. `Dx12Core` 同時擁有視窗呈現、scene GPU 資源、raster/DXR、ImGui backend 和 viewport texture。新增 `MetalRenderer` 前要把 CPU scene 和 editor UI 從 DX12 類別依賴鏈拆出。
-3. 目前 `IRenderBackend` 的 `void* GetViewportTextureHandle()` 沒有跨 API 生命週期/同步/ImGui 綁定規則。需要明確的 backend-owned viewport image registration，resize 時由 backend 安全重建，Editor 不保留失效 texture handle。
+1. 原本 `Scene.h` / `Camera.h` include DirectXMath；Apple SDK 不提供它，這會在編譯共用場景前就卡住 Metal target。
+2. `Dx12Renderer` 同時擁有視窗呈現、scene GPU 資源、raster/DXR、ImGui backend 和 viewport texture。新增 `MetalRenderer` 前要把 CPU scene 和 editor UI 從 DX12 類別依賴鏈拆出。
+3. `IRenderer` 透過 backend-owned `ViewportImageHandle` 回傳 viewport token 與 generation；resize 時 backend 等待 GPU 後重建資源，Editor 每幀重新取得 handle。
 4. shader 目前是 HLSL；Metal 需 MSL 或一套明確的跨編譯工具鏈。第一版用 paired HLSL/MSL 可降低建置工具風險，但要逐項比對常數 buffer layout、矩陣、光照和色彩轉換。
 5. `Model.cpp` 的 OBJ loader 使用寬字串路徑與 Windows 假設；需要抽離資產路徑與讀取，且確認法線、索引、非 ASCII 路徑在 macOS 一致。
 6. 現有 Mac shell 與 Windows editor loop 是兩個入口；只接上 Metal ImGui backend 不會得到同一份 Scene、Play/Edit、camera controls 或面板。
@@ -78,7 +78,7 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
 
 **Milestone C：DX12 renderer 轉為正式 backend**
 
-- 把 `Dx12Core` 的 DX12 資源與 pipeline 保留在 DX12 target；透過 `IRenderBackend` 接收共用 Scene/Camera/RenderSettings/MeshData。
+- 把 `Dx12Renderer` 的 DX12 資源與 pipeline 保留在 DX12 target；透過 `IRenderer` 接收共用 Scene/Camera/RenderSettings/MeshData。
 - 整理 viewport color/depth resource、resize/fence、ImGui DX12 texture 註冊與資源生命週期。DXR 以 capability extension 接在 DX12 backend，不進共用核心。
 - **驗收**：Windows raster 畫面、面板、camera 操作、Play/Edit 和 DXR 支援狀態與基準一致。
 
@@ -131,25 +131,25 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
 
 - **引入 Dear ImGui（Docking 分支）**：
   - 在根目錄 [CMakeLists.txt](file:///d:/git/FcEngine/FcEngine/CMakeLists.txt) 使用 `FetchContent` 引入 `ocornut/imgui`（`docking` branch），啟用 `ImGuiConfigFlags_DockingEnable`，並搭配 `imgui_impl_win32` 與 `imgui_impl_dx12`。
-  - 在 `FWin32App::WndProc` 轉發視窗訊息給 `ImGui_ImplWin32_WndProcHandler`，並支援視窗 `WM_SIZE` 事件通知 `Dx12Core` 重建 SwapChain。
+  - 在 `FWin32App::WndProc` 轉發視窗訊息給 `ImGui_ImplWin32_WndProcHandler`，並支援視窗 `WM_SIZE` 事件通知 `Dx12Renderer` 重建 SwapChain。
 - **整合 DXC (DirectX Shader Compiler)**：
   - 現有的 `d3dcompiler` 僅支援 Shader Model 5.x，**無法編譯 DXR 所需的 `lib_6_3` / `lib_6_5` Raytracing Shader**。
   - 需透過 Windows SDK 的 `dxcompiler.lib` / `dxil.dll`（或 CMake 自訂指令呼叫 `dxc.exe` 預先編譯為 `.dxil`），建立 DXR Shader 編譯流程。
 
 ---
 
-### Milestone 2：渲染後端抽象 (`IRenderBackend`) 與離屏渲染
+### Milestone 2：渲染後端抽象 (`IRenderer`) 與離屏渲染
 
 此處原始 DX12 viewport 設計作為 Windows baseline 細節；跨平台版本應按第 2 節改成 DX12/Metal，並以明確的 backend-owned viewport image interface 取代 `void*`。
 
-1. **定義 `IRenderBackend` 與跨後端資源分離**：
+1. **定義 `IRenderer` 與跨後端資源分離**：
    - 將目前寫在 `Model` 的 GPU 資源拆出，改為 CPU 端通用 `MeshData`（頂點/索引陣列，與 API 無關），由 `Dx12Renderer` 和 `MetalRenderer` 各自上傳為對應 GPU Buffer。
-   - `IRenderBackend` 提供初始化、resize、frame、scene render 和 capabilities；viewport handle 的註冊/取用規則由 backend 封裝，不能把 `void*`、`GLuint` 或 DX12 descriptor 當共用資料型別。
+   - `IRenderer` 提供初始化、resize、frame、scene render 和 capabilities；viewport handle 的註冊/取用規則由 backend 封裝，不能把 `void*`、`GLuint` 或 DX12 descriptor 當共用資料型別。
    - **ImGui 後端解耦**：Editor 面板共用；Windows 使用 ImGui DX12 backend，macOS 使用 ImGui Metal backend。Scene View texture 綁定由 renderer/UI adapter 協作完成。
    - **輸入與視窗層預留**：將攝影機控制所需的鍵盤/滑鼠狀態封裝為 `InputState` 結構由視窗層傳入，避免渲染或編輯器核心直接依賴 Win32 API，利於未來跨平台（Android / iOS / Emscripten）。
 
 2. **Viewport Offscreen Render Target**：
-   - 在 `Dx12Backend`（原 `Dx12Core`）建立獨立的 `ColorTexture`（`DXGI_FORMAT_R8G8B8A8_UNORM`，同時具備 `ALLOW_RENDER_TARGET` 與 `ALLOW_UNORDERED_ACCESS` 以共用給光柵化 RTV 與 DXR Output UAV）及對應的 `DepthStencil`。
+   - 在 `Dx12Renderer`（原 `Dx12Renderer`）建立獨立的 `ColorTexture`（`DXGI_FORMAT_R8G8B8A8_UNORM`，同時具備 `ALLOW_RENDER_TARGET` 與 `ALLOW_UNORDERED_ACCESS` 以共用給光柵化 RTV 與 DXR Output UAV）及對應的 `DepthStencil`。
    - 建立共用的 **CBV/SRV/UAV Descriptor Heap**（Shader-Visible），將 Offscreen Texture 的 SRV 提供給 ImGui 的 `ImGui::Image` 顯示。
    - 當 Scene View 或 Game View 面板大小改變時，先透過 GPU Fence 等待執行中的指令完成，再安全重建對應尺寸的 Offscreen Target 與 UAV。
 
@@ -180,7 +180,7 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
    - `Ray Tracing` 開關（Checkbox / Toggle）：顯示目前是否啟用 DXR，以及 GPU 是否支援 DXR（不支援時灰階鎖定並顯示原因）。
    - 效能與模式狀態：顯示 FPS、Frame Time (ms) 與當前管線名稱（`Rasterization` / `DXR Raytracing`）。
 2. **Hierarchy 面板（左側）**：
-   - 遞迴讀取 `Scene` 的 `m_rootObjects` 與 `GameObject::m_children`，以 `ImGui::TreeNodeEx` 呈現預設場景（[CreateDefaultScene](file:///d:/git/FcEngine/FcEngine/FcEngine/Dx/Scene.h)）的階層樹。
+   - 遞迴讀取 `Scene` 的 `m_rootObjects` 與 `GameObject::m_children`，以 `ImGui::TreeNodeEx` 呈現預設場景（[CreateDefaultScene](file:///d:/git/FcEngine/FcEngine/FcEngine/Core/Scene.h)）的階層樹。
    - 支援滑鼠點擊選取某個 `GameObject`，記錄 `selectedObject` 指標供 Inspector 顯示。
 3. **Scene View / Game View（中央主要視窗）**：
    - **Scene View**：顯示 Offscreen Texture。僅在滑鼠游標位於 Scene View 區域內且按住右鍵（或視窗聚焦）時，啟用現有的 WASD / QE + 滑鼠視角旋轉，避免操作 UI 時誤移動攝影機。
@@ -194,7 +194,7 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
 
 ### Milestone 4：DirectX Raytracing (DXR) 管線整合（技術驗證）
 
-在 `Dx12Core`（或拆分出 `DxrPipeline` 輔助類別）實作基礎 DXR 光線追蹤管線，驗證顯卡硬體光追可行性：
+在 `Dx12Renderer`（或拆分出 `DxrPipeline` 輔助類別）實作基礎 DXR 光線追蹤管線，驗證顯卡硬體光追可行性：
 
 1. **硬體能力檢查與 `ID3D12Device5` 升級**：
    - 在 `InitDevice()` 後透過 `_device.As(&m_dxrDevice)` 取得 `ID3D12Device5`，並呼叫 `CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, ...)` 確認 `RaytracingTier >= D3D12_RAYTRACING_TIER_1_0`。
@@ -209,7 +209,7 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
      - 設定 `InstanceID`（對應至 Instance Material/Tint Buffer 索引）與 `AccelerationStructure` 位址（指向對應 `ModelId` 的 BLAS）。
    - 每幀在 Play + RT 啟用時執行 `BuildRaytracingAccelerationStructure` 建立/更新 TLAS，並插入 `D3D12_RESOURCE_BARRIER_TYPE_UAV`。
 4. **DXR Pipeline State Object (RTPSO) 與 Shader Binding Table (SBT)**：
-   - 撰寫 `FcEngine/Dx/raytracing.hlsl`（編譯為 `lib_6_3`）：
+   - 撰寫 `FcEngine/Rendering/Dx/raytracing.hlsl`（編譯為 `lib_6_3`）：
      - `RayGenShader`：依攝影機 `InvViewProj` 矩陣從像素中心發射主光線，將結果寫入 `RWTexture2D<float4> gOutput`。
      - `ClosestHitShader`：讀取命中三角形法線與材質，計算方向光 / 點光源著色、發射 **Shadow Ray** 產生精準硬陰影，並對高反光材質發射 **1 次反射光線 (Reflection Ray)**，讓使用者在 Play 模式開啟 RT 時能直觀看到與光柵化的畫質差異。
      - `MissShader`（Primary Miss + Shadow Miss）：回傳天空漸層色或標記無遮蔽。
@@ -220,27 +220,26 @@ FcEditor (共用 ImGui 面板與編輯器狀態)
 
 ---
 
-## 5. 建議檔案結構異動
+## 5. 目前檔案結構
 
 ```text
 FcEngine/
-├── CMakeLists.txt                  # 新增 imgui (docking) FetchContent 與 dxcompiler 連結
-├── FcEngine/
-│   ├── Core/                       # Scene、GameObject、Camera、InputState、RenderSettings、MeshData
-│   ├── Math/                       # 平台無關 Vector/Quaternion/Matrix 型別與運算
-│   ├── Platform/                   # IPlatformWindow + Win32 / GLFW-Cocoa adapters
-│   ├── Rendering/
-│   │   ├── IRenderBackend.h        # 共用 scene/frame/capability contract
-│   │   ├── Dx12/                   # DX12 raster、viewport、DXR pipeline
-│   │   └── Metal/                  # Metal raster、viewport、MSL shaders
-│   └── Assets/                     # UTF-8 asset IDs、mesh/material 載入與解析
-└── FcEditor/
-    ├── CMakeLists.txt
-    ├── EditorUI.h / EditorUI.cpp   # 共用 Unity 風格面板和 EditorState
-    ├── FcEditor.cpp                # Windows adapter/entry
-    └── FcEditorMac.mm              # macOS adapter/entry
+├── Core/                           # Scene、GameObject、Camera、MeshData、Math
+├── Rendering/
+│   ├── IRenderer.h                 # renderer 無關的共用介面
+│   ├── RendererFactory.h           # 平台 build 提供具體 renderer
+│   ├── RenderSettings.h            # 共用 render mode/capabilities
+│   ├── Dx/                       # DX12 renderer、DXGI、DXR、HLSL
+│   ├── Metal/                      # 未來 Metal renderer 與 MSL
+│   └── OpenGL/                     # 未來 OpenGL renderer 與 GLSL
+├── FWin/                           # Windows 視窗與輸入 adapter
+└── FcEngine.cpp                    # 使用 IRenderer 的 engine loop
+FcEditor/
+├── EditorUI.cpp / EditorUI.h       # 共用編輯器面板
+└── FcEditor.cpp / FcEditorMac.mm   # 平台入口
 ```
 
+平台無關 scene、camera、mesh 與數學放在 `Core`，不放進任何 renderer 資料夾。引擎 loop 透過 `IRenderer` 和平台 build 提供的 `CreateRenderer()` 使用 renderer；DX12/Metal/OpenGL 的資源、pipeline、shader 與 adapter 各自留在對應資料夾。
 ---
 
 ## 6. 第一階段驗收標準 (Definition of Done)
