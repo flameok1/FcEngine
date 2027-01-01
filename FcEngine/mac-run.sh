@@ -27,4 +27,5 @@ fi
 
 cmake --preset macos-debug
 cmake --build out/build/macos-debug
+echo "Launching FcEditor (close its window to return to the terminal)."
 exec ./out/build/macos-debug/bin/FcEditor

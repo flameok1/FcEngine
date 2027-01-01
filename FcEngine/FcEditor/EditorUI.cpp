@@ -54,7 +54,7 @@ namespace FcEditor
         ImGui::Begin("FcEngine Status");
         ImGui::Text("Backend: %s", frame.backendName);
         ImGui::Text("Device: %s", frame.deviceName);
-        ImGui::Text("Ray Tracing: %s", frame.supportsRayTracing ? "Supported" : "Unavailable");
+        ImGui::Text("Rendering: %s", frame.supportsRayTracing ? "Ray Tracing" : "Rasterization");
         if (frame.rayTracingActive)
         {
             ImGui::BeginDisabled(!frame.supportsRayTracing || (frame.isPlaying && !*frame.isPlaying));
