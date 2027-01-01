@@ -1,9 +1,9 @@
 #pragma once
 #include "../targetver.h"
-#define WIN32_LEAN_AND_MEAN             // ±q Windows ¼ĞÀY±Æ°£¤£±`¨Ï¥Îªº¶µ¥Ø
-// Windows ¼ĞÀYÀÉ
+#define WIN32_LEAN_AND_MEAN             // å¾ Windows æ¨™é ­æ’é™¤ä¸å¸¸ä½¿ç”¨çš„é …ç›®
+// Windows æ¨™é ­æª”
 #include <windows.h>
-// C °õ¦æ¶¥¬q¼ĞÀYÀÉ
+// C åŸ·è¡Œéšæ®µæ¨™é ­æª”
 #include <stdlib.h>
 #include <malloc.h>
 #include <memory.h>
@@ -22,15 +22,18 @@ namespace FWin
 
     private:
 
-		HINSTANCE _hInst;                                // ¥Ø«e°õ¦æ­ÓÅé
+		HINSTANCE _hInst;                                // ç›®å‰åŸ·è¡Œå€‹é«”
         HWND _hWnd;
 
         std::wstring sTitle;
         std::wstring sWindowClass;
+        std::function<void(UINT, UINT)> _onResize;
 
 
     public:
         bool Init(HINSTANCE hInstance, const WCHAR* pTitle, const WCHAR* pWindowClass, int nCmdShow);
+
+        void SetResizeCallback(std::function<void(UINT, UINT)> onResize);
 
         int UpdateLoop(const std::function<void()>& onFrame);
 

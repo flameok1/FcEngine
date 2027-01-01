@@ -1,4 +1,8 @@
 #include "FWin32App.h"
+#include <imgui.h>
+#include <imgui_impl_win32.h>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace
 {
@@ -31,7 +35,7 @@ namespace FWin
 
         RegisterClassExW(&wcex);
 
-        _hInst = hInstance; // ±N°õ¦æ­ÓÅé±±¨î¥N½XÀx¦s¦b¥ş°ìÅÜ¼Æ¤¤
+        _hInst = hInstance; // å°‡åŸ·è¡Œå€‹é«”æ§åˆ¶ä»£ç¢¼å„²å­˜åœ¨å…¨åŸŸè®Šæ•¸ä¸­
 
         RECT windowRect = { 0, 0, 1280, 800 };
         AdjustWindowRect(&windowRect, WS_OVERLAPPEDWINDOW, FALSE);
@@ -46,12 +50,14 @@ namespace FWin
             nullptr,
             nullptr,
             hInstance,
-            nullptr);
+            this);
 
         if (!_hWnd)
         {
             return false;
         }
+
+        SetWindowLongPtrW(_hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 
         ShowWindow(_hWnd, nCmdShow);
         UpdateWindow(_hWnd);
@@ -59,12 +65,17 @@ namespace FWin
         return true;
     }
 
+    void FWin32App::SetResizeCallback(std::function<void(UINT, UINT)> onResize)
+    {
+        _onResize = std::move(onResize);
+    }
+
     int FWin32App::UpdateLoop(const std::function<void()>& onFrame)
     {
         MSG msg = {};
         while (msg.message != WM_QUIT)
         {
-            // ¤£¦P©óGetMessage·|¥d¨ì¦³Message¤~·|¦^¶Ç¡APeekMessage´Nºâ¨SMessage¤]·|¦^¶Ç
+            // ä¸åŒæ–¼GetMessageæœƒå¡åˆ°æœ‰Messageæ‰æœƒå›å‚³ï¼ŒPeekMessageå°±ç®—æ²’Messageä¹Ÿæœƒå›å‚³
             if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
             {
                 TranslateMessage(&msg);
@@ -86,12 +97,27 @@ namespace FWin
 
     LRESULT CALLBACK FWin32App::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if (ImGui_ImplWin32_WndProcHandler(hWnd, message, wParam, lParam))
+        {
+            return true;
+        }
+
         switch (message)
         {
+        case WM_SIZE:
+            if (wParam != SIZE_MINIMIZED)
+            {
+                auto* app = reinterpret_cast<FWin32App*>(GetWindowLongPtrW(hWnd, GWLP_USERDATA));
+                if (app && app->_onResize)
+                {
+                    app->_onResize(static_cast<UINT>(LOWORD(lParam)), static_cast<UINT>(HIWORD(lParam)));
+                }
+            }
+            return 0;
         case WM_COMMAND:
         {
             int wmId = LOWORD(wParam);
-            // ­åªR¥\¯àªí¿ï¨ú¶µ¥Ø:
+            // å‰–æåŠŸèƒ½è¡¨é¸å–é …ç›®:
             switch (wmId)
             {
             case IDM_ABOUT:
@@ -108,7 +134,7 @@ namespace FWin
         {
             PAINTSTRUCT ps;
             BeginPaint(hWnd, &ps);
-            // TODO: ¦b¦¹·s¼W¥ô¦ó¨Ï¥Î hdc ªºÃ¸¹Ïµ{¦¡½X...
+            // TODO: åœ¨æ­¤æ–°å¢ä»»ä½•ä½¿ç”¨ hdc çš„ç¹ªåœ–ç¨‹å¼ç¢¼...
 
             EndPaint(hWnd, &ps);
         }

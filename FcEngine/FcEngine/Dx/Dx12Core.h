@@ -1,7 +1,7 @@
 #pragma once
 
 #include "DxCoreBase.h"
-//¨Ï¥ÎComPtr¥²³Æ
+//ä½¿ç”¨ComPtrå¿…å‚™
 #include <wrl.h>
 using Microsoft::WRL::ComPtr;
 
@@ -13,6 +13,19 @@ using Microsoft::WRL::ComPtr;
 #include <vector>
 #include "Model.h"
 #include "Scene.h"
+#include <stdexcept>
+
+#ifndef ThrowIfFailed
+#define ThrowIfFailed(hr)                                                      \
+    do                                                                         \
+    {                                                                          \
+        HRESULT _hr = (hr);                                                    \
+        if (FAILED(_hr))                                                       \
+        {                                                                      \
+            throw std::runtime_error("DirectX call failed");                   \
+        }                                                                      \
+    } while (false)
+#endif
 
 #pragma comment (lib, "DXGI.lib")
 #pragma comment (lib, "D3D12.lib")
@@ -31,7 +44,7 @@ namespace FDX
 	public:
 		Dx12Core(UINT width, UINT height, std::wstring name, HWND wnd);
 	private:
-		//ComPtr vs shared_ptr ...¥D­n¬OComPtr·|©I¥srelease()...
+		//ComPtr vs shared_ptr ...ä¸»è¦æ˜¯ComPtræœƒå‘¼å«release()...
 
 		static const UINT FrameCount = 2;
 
@@ -49,6 +62,7 @@ namespace FDX
 		ComPtr<ID3D12Fence> m_fence;
 		ComPtr<ID3D12RootSignature> m_sceneRootSignature;
 		ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
+		ComPtr<ID3D12DescriptorHeap> m_srvHeap;
 		ComPtr<ID3D12Resource> m_depthStencil;
 		ComPtr<ID3D12Resource> m_lightConstantsBuffer;
 		SceneLightConstants* m_mappedLightConstants = nullptr;
@@ -60,6 +74,10 @@ namespace FDX
 		bool m_hasMousePosition = false;
 		ULONGLONG m_previousFrameTime = 0;
 		UINT _rtvDescriptorSize;
+		UINT m_srvDescriptorSize = 0;
+		UINT m_nextSrvIndex = 0;
+		std::vector<UINT> m_freeSrvIndices;
+		bool m_imguiInitialized = false;
 		UINT64 m_fenceValue;
 		UINT64 m_frameFenceValues[FrameCount] = {};
 		HANDLE m_fenceEvent;
@@ -69,19 +87,21 @@ namespace FDX
 		
 
 		/// <summary>
-		/// ¥Ø«eswapchainªºindex
+		/// ç›®å‰swapchainçš„index
 		/// </summary>
 		UINT _frameIndex;
 	protected:
 	public:
 		virtual HRESULT OnInit();
 		HRESULT OnRender();
+		HRESULT OnResize(UINT width, UINT height);
 		void OnDestroy();
 	private:
 		/// <summary>
-		/// ªì©l¤Ædevice¡ADx9¥u¦³Device¡ADx11©MDx12¦h¤Ö¦³§ïÅÜ¦pSwapChainµ¥¡A²Î¤@¥sDevice
+		/// åˆå§‹åŒ–deviceï¼ŒDx9åªæœ‰Deviceï¼ŒDx11å’ŒDx12å¤šå°‘æœ‰æ”¹è®Šå¦‚SwapChainç­‰ï¼Œçµ±ä¸€å«Device
 		/// </summary>
 		HRESULT InitDevice();
+		HRESULT InitImGui();
 		HRESULT InitScene();
 		HRESULT ResizeSwapChain(UINT width, UINT height);
 		HRESULT CreateDepthStencilResources(UINT width, UINT height);
