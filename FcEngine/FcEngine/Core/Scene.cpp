@@ -178,12 +178,6 @@ namespace FcEngine::Core
 		cylinder->SetRenderable(ModelId::Cylinder, { 0.28f, 0.92f, 0.72f, 1.0f }, { 0.20f, 0.52f, 0.0f, 0.0f }, 0.18f);
 		sceneRoot->AddChild(std::move(cylinder));
 
-		std::unique_ptr<GameObject> torus(new GameObject("Blue Torus"));
-		torus->transform.position = { 0.0f, 0.15f, 2.25f };
-		torus->transform.scale = { 1.15f, 1.15f, 1.15f };
-		torus->SetRenderable(ModelId::Torus, { 0.32f, 0.56f, 1.0f, 1.0f }, { 0.16f, 0.72f, 0.0f, 0.0f }, 0.12f);
-		sceneRoot->AddChild(std::move(torus));
-
 		for (const PointLight& light : pointLights)
 		{
 			std::unique_ptr<GameObject> lightMarker(new GameObject("Point Light"));
@@ -197,9 +191,6 @@ namespace FcEngine::Core
 			sceneRoot->AddChild(std::move(lightMarker));
 		}
 
-		std::unique_ptr<GameObject> floor(new GameObject("Floor"));
-		floor->SetRenderable(ModelId::Floor, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.82f, 0.0f, 0.0f, 0.0f });
-		sceneRoot->AddChild(std::move(floor));
 		scene.AddRoot(std::move(sceneRoot));
 		return scene;
 	}
