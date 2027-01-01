@@ -3,7 +3,6 @@
 #include <imgui_impl_dx12.h>
 #include <algorithm>
 #include <cstring>
-#include <filesystem>
 #include <cstdio>
 #include <array>
 
@@ -766,20 +765,12 @@ namespace FcEngine::Rendering::Dx12
         pipelineDesc.SampleDesc.Count = 1;
         ThrowIfFailed(_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&m_pipelineState)));
 
-        m_models.resize(static_cast<size_t>(ModelId::Count));
-
-        MeshData cubeMesh;
-        const std::wstring cubePath = GetExecutableDirectory() + L"Assets\\Models\\cube.obj";
-        if (!LoadObjMesh(std::filesystem::path(cubePath).string(), { 1.0f, 1.0f, 1.0f, 1.0f }, cubeMesh))
+        const BuiltinMeshArray meshes = CreateBuiltinMeshes();
+        m_models.resize(meshes.size());
+        for (size_t index = 0; index < meshes.size(); ++index)
         {
-            ThrowIfFailed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+            UploadMesh(meshes[index], m_models[index]);
         }
-
-        UploadMesh(cubeMesh, m_models[static_cast<size_t>(ModelId::Cube)]);
-        UploadMesh(CreateSphereMesh(), m_models[static_cast<size_t>(ModelId::Sphere)]);
-        UploadMesh(CreateCylinderMesh(), m_models[static_cast<size_t>(ModelId::Cylinder)]);
-        UploadMesh(CreateTorusMesh(), m_models[static_cast<size_t>(ModelId::Torus)]);
-        UploadMesh(CreateFloorMesh(), m_models[static_cast<size_t>(ModelId::Floor)]);
     }
 
     void Dx12Renderer::CreateDepthStencilResources(uint32_t width, uint32_t height)

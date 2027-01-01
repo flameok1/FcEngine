@@ -75,6 +75,34 @@ namespace FcEngine::Core
 		return !outMesh.vertices.empty();
 	}
 
+	MeshData CreateCubeMesh()
+	{
+		MeshData mesh;
+		const Vector4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const Vector3 normals[] =
+		{
+			{ 0, 0, -1 }, { 0, 0, 1 }, { -1, 0, 0 },
+			{ 1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }
+		};
+		const Vector3 positions[6][4] =
+		{
+			{ { -1,-1,-1 }, { -1, 1,-1 }, { 1, 1,-1 }, { 1,-1,-1 } },
+			{ { 1,-1, 1 }, { 1, 1, 1 }, { -1, 1, 1 }, { -1,-1, 1 } },
+			{ { -1,-1, 1 }, { -1, 1, 1 }, { -1, 1,-1 }, { -1,-1,-1 } },
+			{ { 1,-1,-1 }, { 1, 1,-1 }, { 1, 1, 1 }, { 1,-1, 1 } },
+			{ { -1, 1,-1 }, { -1, 1, 1 }, { 1, 1, 1 }, { 1, 1,-1 } },
+			{ { -1,-1, 1 }, { -1,-1,-1 }, { 1,-1,-1 }, { 1,-1, 1 } }
+		};
+
+		mesh.vertices.reserve(36);
+		for (size_t face = 0; face < 6; ++face)
+		{
+			for (size_t index : { 0u, 1u, 2u, 0u, 2u, 3u })
+				mesh.vertices.push_back({ positions[face][index], color, normals[face] });
+		}
+		return mesh;
+	}
+
 	MeshData CreateSphereMesh(uint32_t stacks, uint32_t slices)
 	{
 		MeshData mesh;
@@ -197,5 +225,10 @@ namespace FcEngine::Core
 			{ { -halfExtent, floorHeight,  halfExtent }, floorColor, floorNormal }
 		};
 		return mesh;
+	}
+
+	BuiltinMeshArray CreateBuiltinMeshes()
+	{
+		return { CreateCubeMesh(), CreateSphereMesh(), CreateCylinderMesh(), CreateFloorMesh(), CreateTorusMesh() };
 	}
 }

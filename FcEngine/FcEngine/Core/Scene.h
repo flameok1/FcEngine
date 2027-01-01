@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Math.h"
+#include "Model.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -8,16 +9,6 @@
 
 namespace FcEngine::Core
 {
-	enum class ModelId : unsigned int
-	{
-		Cube,
-		Sphere,
-		Cylinder,
-		Floor,
-		Torus,
-		Count
-	};
-
 	struct Transform
 	{
 		FMath::Vector3 position = {};
