@@ -1,6 +1,9 @@
-add_executable(FcEditor WIN32
-  "FcEditor.cpp"
-)
-
-target_link_libraries(FcEditor PRIVATE FcEngine)
+if(WIN32)
+  add_executable(FcEditor WIN32 "FcEditor.cpp")
+  target_link_libraries(FcEditor PRIVATE FcEngine)
+else()
+  find_package(OpenGL REQUIRED)
+  add_executable(FcEditor "FcEditorMac.cpp")
+  target_link_libraries(FcEditor PRIVATE imgui glfw OpenGL::GL)
+endif()
 target_compile_features(FcEditor PRIVATE cxx_std_20)
