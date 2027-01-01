@@ -20,5 +20,10 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(DirectX-Headers)
 
-# 包含子專案。
+# Include the engine library and its editor application.
 add_subdirectory ("FcEngine")
+add_subdirectory ("FcEditor")
+
+set_target_properties(FcEngine FcEditor PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)

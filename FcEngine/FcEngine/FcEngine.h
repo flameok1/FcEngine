@@ -2,6 +2,12 @@
 
 #include "FWin/FWin32App.h"
 
+#if defined(FCENGINE_EXPORTS)
+#define FCENGINE_API __declspec(dllexport)
+#else
+#define FCENGINE_API __declspec(dllimport)
+#endif
+
 namespace FcEngine
 {
     enum class RenderBackend
@@ -13,7 +19,10 @@ namespace FcEngine
     class FEngine
     {
     public:
-        int Run(
+        FCENGINE_API FEngine();
+        FCENGINE_API ~FEngine();
+
+        FCENGINE_API int Run(
             HINSTANCE hInstance,
             const WCHAR* pTitle,
             const WCHAR* pWindowClass,

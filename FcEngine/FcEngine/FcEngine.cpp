@@ -5,6 +5,10 @@
 
 namespace FcEngine
 {
+    FEngine::FEngine() = default;
+
+    FEngine::~FEngine() = default;
+
     int FEngine::Run(
         HINSTANCE hInstance,
         const WCHAR* pTitle,
@@ -48,19 +52,4 @@ namespace FcEngine
         renderer->OnDestroy();
         return result;
     }
-}
-
-int WINAPI wWinMain(
-    HINSTANCE hInstance,
-    HINSTANCE,
-    PWSTR,
-    int nCmdShow)
-{
-    FcEngine::FEngine engine;
-    return engine.Run(
-        hInstance,
-        L"FcEngine",
-        L"FcEngineWindowClass",
-        nCmdShow,
-        FcEngine::RenderBackend::DirectX12);
 }
