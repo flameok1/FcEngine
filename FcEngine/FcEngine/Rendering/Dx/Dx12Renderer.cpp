@@ -765,7 +765,11 @@ namespace FcEngine::Rendering::Dx12
         pipelineDesc.SampleDesc.Count = 1;
         ThrowIfFailed(_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&m_pipelineState)));
 
+<<<<<<< HEAD
         const BuiltinMeshArray meshes = CreateBuiltinMeshes();
+=======
+        const std::vector<MeshData> meshes = CreateBuiltinMeshes();
+>>>>>>> Mac
         m_models.resize(meshes.size());
         for (size_t index = 0; index < meshes.size(); ++index)
         {
@@ -975,10 +979,11 @@ namespace FcEngine::Rendering::Dx12
             return;
         }
 
+        const float sceneTime = settings.mode == EngineMode::Play ? elapsedSeconds : 0.0f;
         if (m_mappedLightConstants)
         {
             std::vector<PointLight> pointLights;
-            scene.CollectPointLights(pointLights, elapsedSeconds);
+            scene.CollectPointLights(pointLights, sceneTime);
             *m_mappedLightConstants = {};
             m_mappedLightConstants->keyLightDirectionIntensity = scene.keyLightDirectionIntensity;
             m_mappedLightConstants->keyLightColor = scene.keyLightColor;
@@ -1024,7 +1029,7 @@ namespace FcEngine::Rendering::Dx12
         const XMMATRIX projection = ToDxMatrix(camera.GetProjectionMatrix(viewportAspect));
 
         RenderQueue renderQueue;
-        scene.Render(renderQueue, elapsedSeconds);
+        scene.Render(renderQueue, sceneTime);
         renderQueue.SortForBatching();
 
         if (settings.rayTracingActive && m_capabilities.supportsRayTracing)

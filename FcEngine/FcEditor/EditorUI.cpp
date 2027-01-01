@@ -5,6 +5,26 @@
 
 namespace FcEditor
 {
+    namespace
+    {
+        void DrawGameObject(const FcEngine::Core::GameObject& object)
+        {
+            const auto& children = object.GetChildren();
+            ImGui::PushID(&object);
+            const ImGuiTreeNodeFlags flags = children.empty()
+                ? ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen
+                : ImGuiTreeNodeFlags_OpenOnArrow;
+            const bool expanded = ImGui::TreeNodeEx(object.GetName().c_str(), flags);
+            if (expanded && !children.empty())
+            {
+                for (const auto& child : children)
+                    DrawGameObject(*child);
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+    }
+
     void ConfigureImGuiLayout()
     {
 #ifdef FCEDITOR_LAYOUT_FILE
@@ -35,9 +55,14 @@ namespace FcEditor
         ImGui::PopStyleVar();
 
         ImGui::Begin("Hierarchy");
-        ImGui::TextUnformatted("Default Scene");
-        ImGui::BulletText("Camera");
-        ImGui::BulletText("Scene objects");
+        if (frame.scene)
+        {
+            ImGui::TextUnformatted("Scene");
+            for (const auto& root : frame.scene->GetRoots())
+                DrawGameObject(*root);
+        }
+        else
+            ImGui::TextUnformatted("No scene");
         ImGui::End();
 
         ImGui::Begin("Inspector");

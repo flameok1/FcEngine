@@ -38,6 +38,10 @@ namespace FcEngine::Core
 	MeshData CreateCylinderMesh(uint32_t slices = 48);
 	MeshData CreateTorusMesh(uint32_t majorSegments = 48, uint32_t minorSegments = 16);
 	MeshData CreateFloorMesh(float halfExtent = 18.0f, float floorHeight = -1.15f);
+<<<<<<< HEAD
 	using BuiltinMeshArray = std::array<MeshData, static_cast<size_t>(ModelId::Count)>;
 	BuiltinMeshArray CreateBuiltinMeshes();
+=======
+	std::vector<MeshData> CreateBuiltinMeshes();
+>>>>>>> Mac
 }
