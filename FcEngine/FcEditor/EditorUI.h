@@ -11,6 +11,7 @@ namespace FcEditor
     {
         const char* backendName = "Unknown";
         const char* deviceName = "Unknown";
+        const char* rayTracingStatus = nullptr;
         bool supportsRayTracing = false;
         bool* rayTracingActive = nullptr;
         bool* isPlaying = nullptr;

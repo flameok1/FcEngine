@@ -138,8 +138,10 @@ namespace FcEngine::Rendering::Dx12
             {
                 if (m_commandList) m_commandList->Close();
                 m_capabilities.supportsRayTracing = false;
+                m_capabilities.rayTracingStatus = "DXR pipeline initialization failed; using rasterization.";
             }
             if (!m_capabilities.supportsRayTracing) ReleaseRayTracing();
+            else m_capabilities.rayTracingStatus = "DXR 1.0 available.";
             return true;
         }
         catch (...)
@@ -356,13 +358,29 @@ namespace FcEngine::Rendering::Dx12
     bool Dx12Renderer::InitializeRayTracing()
     {
         ComPtr<ID3D12Device5> rayDevice;
-        if (FAILED(_device.As(&rayDevice))) return false;
+        if (FAILED(_device.As(&rayDevice)))
+        {
+            m_capabilities.rayTracingStatus = "The device does not expose ID3D12Device5.";
+            return false;
+        }
         D3D12_FEATURE_DATA_D3D12_OPTIONS5 options = {};
-        if (FAILED(rayDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options))) ||
-            options.RaytracingTier < D3D12_RAYTRACING_TIER_1_0) return false;
+        if (FAILED(rayDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options))))
+        {
+            m_capabilities.rayTracingStatus = "The driver could not report DXR capabilities.";
+            return false;
+        }
+        if (options.RaytracingTier < D3D12_RAYTRACING_TIER_1_0)
+        {
+            m_capabilities.rayTracingStatus = "The adapter does not support DXR 1.0.";
+            return false;
+        }
 
         std::vector<char> libraryBytes;
-        if (FAILED(ReadShaderFile(L"raytracing.dxil", libraryBytes)) || libraryBytes.empty()) return false;
+        if (FAILED(ReadShaderFile(L"raytracing.dxil", libraryBytes)) || libraryBytes.empty())
+        {
+            m_capabilities.rayTracingStatus = "raytracing.dxil is missing or empty.";
+            return false;
+        }
         m_dxrDevice = rayDevice;
         ThrowIfFailed(m_commandList.As(&m_dxrCommandList));
         ThrowIfFailed(m_commandList->Reset(_commandAllocators[_frameIndex].Get(), nullptr));
@@ -524,11 +542,14 @@ namespace FcEngine::Rendering::Dx12
         ThrowIfFailed(m_dxrDevice->CreateStateObject(&stateDesc, IID_PPV_ARGS(&m_dxrStateObject)));
         ThrowIfFailed(m_dxrStateObject.As(&m_dxrStateProperties));
 
-        constexpr UINT64 RecordSize = D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT;
-        m_sbtRayGenSize = RecordSize;
-        m_sbtMissSize = RecordSize;
-        m_sbtHitSize = RecordSize;
-        const UINT64 sbtSize = RecordSize * (3 + 2 * MaxInstances);
+        constexpr UINT64 RecordAlignment = D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT;
+        constexpr UINT64 IdentifierSize = D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES;
+        constexpr UINT64 LocalArgumentsSize = sizeof(UINT);
+        constexpr UINT64 HitRecordSize = (IdentifierSize + LocalArgumentsSize + RecordAlignment - 1) & ~(RecordAlignment - 1);
+        m_sbtRayGenSize = RecordAlignment;
+        m_sbtMissSize = RecordAlignment;
+        m_sbtHitSize = HitRecordSize;
+        const UINT64 sbtSize = m_sbtRayGenSize + 2 * m_sbtMissSize + 2 * m_maxRayInstances * m_sbtHitSize;
         D3D12_HEAP_PROPERTIES uploadHeap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
         D3D12_RESOURCE_DESC sbtDesc = CD3DX12_RESOURCE_DESC::Buffer(sbtSize);
         ThrowIfFailed(_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &sbtDesc,
@@ -541,16 +562,16 @@ namespace FcEngine::Rendering::Dx12
             std::memcpy(mapped + offset, m_dxrStateProperties->GetShaderIdentifier(name), D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
         };
         writeIdentifier(0, L"RayGen");
-        writeIdentifier(RecordSize, L"Miss");
-        writeIdentifier(RecordSize * 2, L"ShadowMiss");
+        writeIdentifier(m_sbtRayGenSize, L"Miss");
+        writeIdentifier(m_sbtRayGenSize + m_sbtMissSize, L"ShadowMiss");
         for (UINT i = 0; i < MaxInstances; ++i)
         {
-            const UINT64 offset = RecordSize * (3 + i * 2);
+            const UINT64 offset = m_sbtRayGenSize + 2 * m_sbtMissSize + i * 2 * m_sbtHitSize;
             writeIdentifier(offset, L"HitGroup");
-            std::memcpy(mapped + offset + D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES, &i, sizeof(i));
-            const UINT64 shadowOffset = offset + RecordSize;
+            std::memcpy(mapped + offset + IdentifierSize, &i, sizeof(i));
+            const UINT64 shadowOffset = offset + m_sbtHitSize;
             writeIdentifier(shadowOffset, L"ShadowHitGroup");
-            std::memcpy(mapped + shadowOffset + D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES, &i, sizeof(i));
+            std::memcpy(mapped + shadowOffset + IdentifierSize, &i, sizeof(i));
         }
         m_shaderBindingTable->Unmap(0, nullptr);
 

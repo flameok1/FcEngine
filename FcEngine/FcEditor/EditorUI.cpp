@@ -64,6 +64,8 @@ namespace FcEditor
         ImGui::Text("Pipeline: %s", frame.rayTracingActive && *frame.rayTracingActive
             ? "DXR Ray Tracing" : "Rasterization");
         ImGui::Text("Ray tracing: %s", frame.supportsRayTracing ? "Supported" : "Unavailable (raster only)");
+        if (!frame.supportsRayTracing && frame.rayTracingStatus && frame.rayTracingStatus[0] != '\0')
+            ImGui::TextWrapped("DXR unavailable: %s", frame.rayTracingStatus);
         if (frame.rayTracingActive)
         {
             ImGui::BeginDisabled(!frame.supportsRayTracing || (frame.isPlaying && !*frame.isPlaying));

@@ -103,6 +103,7 @@ namespace FcEngine
             FcEditor::EditorFrameInfo editorFrame;
             editorFrame.backendName = capabilities.backendName.c_str();
             editorFrame.deviceName = capabilities.deviceName.c_str();
+            editorFrame.rayTracingStatus = capabilities.rayTracingStatus.c_str();
             editorFrame.supportsRayTracing = capabilities.supportsRayTracing;
             editorFrame.rayTracingActive = &renderSettings.rayTracingActive;
             editorFrame.isPlaying = &isPlaying;

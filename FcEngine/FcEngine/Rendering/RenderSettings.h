@@ -39,5 +39,6 @@ namespace FcEngine::Rendering
         bool supportsRayTracing = false;
         std::string backendName;
         std::string deviceName;
+        std::string rayTracingStatus;
     };
 }

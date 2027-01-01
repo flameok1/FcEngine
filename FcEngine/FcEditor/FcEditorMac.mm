@@ -41,7 +41,7 @@ int main()
             layer.drawableSize=CGSizeMake(fw,fh); id<CAMetalDrawable> drawable=[layer nextDrawable]; if(!drawable)continue;
             MTLRenderPassDescriptor* pass=[MTLRenderPassDescriptor renderPassDescriptor];pass.colorAttachments[0].texture=drawable.texture;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(0.08,0.09,0.11,1);
             ImGui_ImplMetal_NewFrame(pass); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
-            FcEditor::EditorFrameInfo frame; frame.backendName="Metal Rasterization";frame.deviceName=device.name.UTF8String;frame.isPlaying=&playing;
+            FcEditor::EditorFrameInfo frame; frame.backendName="Metal Rasterization";frame.deviceName=device.name.UTF8String;frame.rayTracingStatus="Metal ray tracing is not implemented; using rasterization.";frame.isPlaying=&playing;
             frame.sceneRendererAvailable=true;frame.viewportTextureToken=(uintptr_t)(__bridge void*)renderer.ViewportTexture();frame.viewportWidth=renderer.Width();frame.viewportHeight=renderer.Height();frame.fps=ImGui::GetIO().Framerate;
             frame.resizeViewport=[&renderer](uint32_t w,uint32_t h){renderer.Resize(w,h);};
             input.allowCameraControl=FcEditor::DrawEditorUI(frame);
