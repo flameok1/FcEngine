@@ -8,13 +8,8 @@
 
 namespace
 {
-<<<<<<< HEAD
 struct Vertex { FMath::Vector3 position; FMath::Vector4 color; FMath::Vector3 normal; };
 struct Uniforms { FMath::Matrix4 mvp; FMath::Matrix4 world; FMath::Vector4 cameraPosition; FMath::Vector4 tint; FMath::Vector4 material; FMath::Vector4 key; FMath::Vector4 keyColor; FMath::Vector4 fill; FMath::Vector4 fillColor; FMath::Vector4 pointPosition[3]; FMath::Vector4 pointColor[3]; };
-=======
-struct Vertex { FMath::Vector3 position; FMath::Vector3 normal; };
-struct Uniforms { FMath::Matrix4 mvp; FMath::Matrix4 world; FMath::Vector4 tint; FMath::Vector4 key; FMath::Vector4 keyColor; FMath::Vector4 fill; FMath::Vector4 fillColor; FMath::Vector4 pointPosition[3]; FMath::Vector4 pointColor[3]; };
->>>>>>> Mac
 
 const char* ShaderSource = R"METAL(
 #include <metal_stdlib>
@@ -85,14 +80,9 @@ bool MetalSceneRenderer::InitializeDevice(id<MTLDevice> device)
     vd.attributes[2].format=MTLVertexFormatFloat3; vd.attributes[2].offset=offsetof(Vertex,normal); vd.attributes[2].bufferIndex=0; vd.layouts[0].stride=sizeof(Vertex); desc.vertexDescriptor=vd;
     m_pipeline=[device newRenderPipelineStateWithDescriptor:desc error:&error]; if(!m_pipeline){ NSLog(@"Metal pipeline creation failed: %@",error); return false; }
     MTLDepthStencilDescriptor* ds=[MTLDepthStencilDescriptor new]; ds.depthCompareFunction=MTLCompareFunctionLess; ds.depthWriteEnabled=YES; m_depthState=[device newDepthStencilStateWithDescriptor:ds];
-<<<<<<< HEAD
     const FcEngine::Core::BuiltinMeshArray data=FcEngine::Core::CreateBuiltinMeshes();
-    for(size_t i=0;i<data.size();++i){ std::vector<Vertex> verts; if(data[i].indices.empty()){ verts.reserve(data[i].vertices.size()); for(const auto& v:data[i].vertices) verts.push_back({v.position,v.color,v.normal}); }else{ verts.reserve(data[i].indices.size()); for(auto index:data[i].indices) verts.push_back({data[i].vertices[index].position,data[i].vertices[index].color,data[i].vertices[index].normal}); } if(verts.empty()){ NSLog(@"Metal renderer: mesh %zu has no vertices",i);return false;} m_vertexCounts[i]=verts.size(); m_meshes[i]=[device newBufferWithBytes:verts.data() length:verts.size()*sizeof(Vertex) options:MTLResourceStorageModeShared]; if(!m_meshes[i]){ NSLog(@"Metal renderer: failed to create mesh buffer %zu (%zu bytes)",i,verts.size()*sizeof(Vertex)); return false; } }
-    Resize(1280,720); return true;
-=======
-    const auto data=FcEngine::Core::CreateBuiltinMeshes();
     m_meshes.resize(data.size()); m_vertexCounts.resize(data.size());
-    for(size_t i=0;i<data.size();++i){ std::vector<Vertex> verts; if(data[i].indices.empty()){ verts.reserve(data[i].vertices.size()); for(const auto& v:data[i].vertices) verts.push_back({v.position,v.normal}); }else{ verts.reserve(data[i].indices.size()); for(auto index:data[i].indices) verts.push_back({data[i].vertices[index].position,data[i].vertices[index].normal}); } if(verts.empty()){ NSLog(@"Metal renderer: mesh %zu has no vertices",i);return false;} m_vertexCounts[i]=verts.size(); m_meshes[i]=[device newBufferWithBytes:verts.data() length:verts.size()*sizeof(Vertex) options:MTLResourceStorageModeShared]; if(!m_meshes[i]){ NSLog(@"Metal renderer: failed to create mesh buffer %zu (%zu bytes)",i,verts.size()*sizeof(Vertex)); return false; } }
+    for(size_t i=0;i<data.size();++i){ std::vector<Vertex> verts; if(data[i].indices.empty()){ verts.reserve(data[i].vertices.size()); for(const auto& v:data[i].vertices) verts.push_back({v.position,v.color,v.normal}); }else{ verts.reserve(data[i].indices.size()); for(auto index:data[i].indices) verts.push_back({data[i].vertices[index].position,data[i].vertices[index].color,data[i].vertices[index].normal}); } if(verts.empty()){ NSLog(@"Metal renderer: mesh %zu has no vertices",i);return false;} m_vertexCounts[i]=verts.size(); m_meshes[i]=[device newBufferWithBytes:verts.data() length:verts.size()*sizeof(Vertex) options:MTLResourceStorageModeShared]; if(!m_meshes[i]){ NSLog(@"Metal renderer: failed to create mesh buffer %zu (%zu bytes)",i,verts.size()*sizeof(Vertex)); return false; } }
     return true;
 }
 
@@ -101,7 +91,6 @@ void MetalSceneRenderer::Shutdown()
     ShutdownImGuiBackend();
     m_presentEncoder = nil; m_presentCommandBuffer = nil; m_drawable = nil;
     m_color = nil; m_depth = nil; m_layer = nil; m_queue = nil; m_device = nil;
->>>>>>> Mac
 }
 
 void MetalSceneRenderer::Resize(uint32_t width,uint32_t height)
@@ -119,10 +108,6 @@ void MetalSceneRenderer::ResizeViewport(uint32_t width, uint32_t height)
 
 void MetalSceneRenderer::BeginFrame()
 {
-<<<<<<< HEAD
-    if(!m_color||!m_depth) return; FcEngine::Core::RenderQueue queue; scene.Render(queue,playMode?elapsedSeconds:0); queue.SortForBatching();
-    MTLRenderPassDescriptor* pass=[MTLRenderPassDescriptor renderPassDescriptor]; pass.colorAttachments[0].texture=m_color; pass.colorAttachments[0].loadAction=MTLLoadActionClear; pass.colorAttachments[0].storeAction=MTLStoreActionStore; pass.colorAttachments[0].clearColor=MTLClearColorMake(0.08,0.10,0.14,1);
-=======
     if (!m_layer) return;
     m_layer.drawableSize = CGSizeMake(m_windowWidth, m_windowHeight);
     m_drawable = [m_layer nextDrawable];
@@ -139,18 +124,13 @@ void MetalSceneRenderer::RenderScene(const FcEngine::Core::Scene& scene,const Fc
 {
     if(!m_color||!m_depth) return; const bool playMode = settings.mode == FcEngine::Rendering::EngineMode::Play; const float sceneTime = playMode ? elapsedSeconds : 0.0f; FcEngine::Core::RenderQueue queue; scene.Render(queue,sceneTime); queue.SortForBatching();
     MTLRenderPassDescriptor* pass=[MTLRenderPassDescriptor renderPassDescriptor]; pass.colorAttachments[0].texture=m_color; pass.colorAttachments[0].loadAction=MTLLoadActionClear; pass.colorAttachments[0].storeAction=MTLStoreActionStore; pass.colorAttachments[0].clearColor=MTLClearColorMake(0.08,0.09,0.11,1);
->>>>>>> Mac
     pass.depthAttachment.texture=m_depth; pass.depthAttachment.loadAction=MTLLoadActionClear; pass.depthAttachment.storeAction=MTLStoreActionDontCare; pass.depthAttachment.clearDepth=1;
     id<MTLCommandBuffer> cb=[m_queue commandBuffer]; id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:pass]; [enc setRenderPipelineState:m_pipeline]; [enc setDepthStencilState:m_depthState];
     FMath::Matrix4 vp=FMath::Multiply(camera.GetViewMatrix(),camera.GetProjectionMatrix((float)m_width/(float)m_height));
     Uniforms u{}; u.key=scene.keyLightDirectionIntensity; u.keyColor=scene.keyLightColor; u.fill=scene.fillLightDirectionIntensity; u.fillColor=scene.fillLightColor;
     std::vector<FcEngine::Core::PointLight> lights; scene.CollectPointLights(lights,sceneTime);
     for(size_t i=0;i<3;++i){ if(i<lights.size()){const auto& l=lights[i];u.pointPosition[i]={l.position.x,l.position.y,l.position.z,l.intensity};u.pointColor[i]={l.color.x,l.color.y,l.color.z,l.radius};}else{u.pointPosition[i]={0,0,0,0};u.pointColor[i]={0,0,0,1};} }
-<<<<<<< HEAD
-    for(const auto& item:queue.items){ size_t idx=(size_t)item.model; if(idx>=5||!m_meshes[idx])continue; u.world=item.world; u.mvp=FMath::Multiply(item.world,vp); u.cameraPosition={camera.position.x,camera.position.y,camera.position.z,1.0f}; u.tint=item.tint; u.material=item.material; [enc setVertexBuffer:m_meshes[idx] offset:0 atIndex:0]; [enc setVertexBytes:&u length:sizeof(u) atIndex:1]; [enc setFragmentBytes:&u length:sizeof(u) atIndex:1]; [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:m_vertexCounts[idx]]; }
-=======
-    for(const auto& item:queue.items){ size_t idx=(size_t)item.model; if(idx>=m_meshes.size()||!m_meshes[idx])continue; u.world=item.world; u.mvp=FMath::Multiply(item.world,vp); u.tint=item.tint; [enc setVertexBuffer:m_meshes[idx] offset:0 atIndex:0]; [enc setVertexBytes:&u length:sizeof(u) atIndex:1]; [enc setFragmentBytes:&u length:sizeof(u) atIndex:1]; [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:m_vertexCounts[idx]]; }
->>>>>>> Mac
+    for(const auto& item:queue.items){ size_t idx=(size_t)item.model; if(idx>=m_meshes.size()||!m_meshes[idx])continue; u.world=item.world; u.mvp=FMath::Multiply(item.world,vp); u.cameraPosition={camera.position.x,camera.position.y,camera.position.z,1.0f}; u.tint=item.tint; u.material=item.material; [enc setVertexBuffer:m_meshes[idx] offset:0 atIndex:0]; [enc setVertexBytes:&u length:sizeof(u) atIndex:1]; [enc setFragmentBytes:&u length:sizeof(u) atIndex:1]; [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:m_vertexCounts[idx]]; }
     [enc endEncoding]; [cb commit]; [cb waitUntilCompleted];
 }
 

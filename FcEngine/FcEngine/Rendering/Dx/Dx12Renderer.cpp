@@ -765,11 +765,7 @@ namespace FcEngine::Rendering::Dx12
         pipelineDesc.SampleDesc.Count = 1;
         ThrowIfFailed(_device->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&m_pipelineState)));
 
-<<<<<<< HEAD
         const BuiltinMeshArray meshes = CreateBuiltinMeshes();
-=======
-        const std::vector<MeshData> meshes = CreateBuiltinMeshes();
->>>>>>> Mac
         m_models.resize(meshes.size());
         for (size_t index = 0; index < meshes.size(); ++index)
         {

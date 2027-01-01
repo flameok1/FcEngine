@@ -8,26 +8,6 @@ using FMath::Vector3; using FMath::Vector4;
 
 namespace FcEngine::Core
 {
-	MeshData CreateCubeMesh()
-	{
-		MeshData mesh;
-		const Vector4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-		const Vector3 normals[] = { {0,0,-1}, {0,0,1}, {-1,0,0}, {1,0,0}, {0,1,0}, {0,-1,0} };
-		const Vector3 positions[6][4] = {
-			{{-1,-1,-1},{-1,1,-1},{1,1,-1},{1,-1,-1}}, {{1,-1,1},{1,1,1},{-1,1,1},{-1,-1,1}},
-			{{-1,-1,1},{-1,1,1},{-1,1,-1},{-1,-1,-1}}, {{1,-1,-1},{1,1,-1},{1,1,1},{1,-1,1}},
-			{{-1,1,-1},{-1,1,1},{1,1,1},{1,1,-1}}, {{-1,-1,1},{-1,-1,-1},{1,-1,-1},{1,-1,1}}
-		};
-		mesh.vertices.reserve(36);
-		for (size_t face = 0; face < 6; ++face)
-		{
-			const size_t indices[] = { 0, 1, 2, 0, 2, 3 };
-			for (size_t index : indices)
-				mesh.vertices.push_back({ positions[face][index], color, normals[face] });
-		}
-		return mesh;
-	}
-
 	bool LoadObjMesh(const std::string& filePath, const Vector4& color, MeshData& outMesh)
 	{
 		std::ifstream file(filePath);
@@ -247,21 +227,8 @@ namespace FcEngine::Core
 		return mesh;
 	}
 
-<<<<<<< HEAD
 	BuiltinMeshArray CreateBuiltinMeshes()
 	{
 		return { CreateCubeMesh(), CreateSphereMesh(), CreateCylinderMesh(), CreateFloorMesh(), CreateTorusMesh() };
-=======
-	std::vector<MeshData> CreateBuiltinMeshes()
-	{
-		// Keep this order aligned with ModelId in Scene.h.
-		return {
-			CreateCubeMesh(),
-			CreateSphereMesh(),
-			CreateCylinderMesh(),
-			CreateFloorMesh(),
-			CreateTorusMesh()
-		};
->>>>>>> Mac
 	}
 }
