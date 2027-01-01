@@ -109,5 +109,6 @@ namespace FcEngine::Core
 		FMath::Vector4 pointLightColorRadius[3];
 	};
 
+	bool LoadSceneFromFile(const std::string& filePath, Scene& outScene);
 	Scene CreateDefaultScene();
 }

@@ -1,0 +1,55 @@
+# FcEngine Scene File
+
+key_light -0.45 0.82 -0.35 0.58  1.0 0.92 0.80 1.0
+fill_light 0.65 0.35 0.55 0.16  0.52 0.72 1.0 1.0
+
+object "Scene Root"
+  position 0.0 0.0 0.0
+  rotation 0.0 0.0 0.0
+  scale 1.0 1.0 1.0
+
+  object "Blue Cube"
+    position -2.2 -0.55 0.0
+    rotation 0.0 0.0 0.0
+    scale 1.2 1.2 1.2
+    renderable Cube  0.28 0.58 1.0 1.0  0.24 0.22 0.0 0.0  0.22
+  end
+
+  object "Amber Sphere"
+    position 0.0 -0.05 0.0
+    rotation 0.0 0.0 0.0
+    scale 1.1 1.1 1.1
+    renderable Sphere  1.0 0.34 0.12 1.0  0.32 0.08 0.0 0.0  -0.16
+  end
+
+  object "Teal Cylinder"
+    position 2.2 -0.45 0.0
+    rotation 0.0 0.0 0.0
+    scale 1.0 1.4 1.0
+    renderable Cylinder  0.28 0.92 0.72 1.0  0.20 0.52 0.0 0.0  0.18
+  end
+
+  object "Point Light"
+    position -2.2 1.65 0.25
+    rotation 0.0 0.0 0.0
+    scale 0.17 0.17 0.17
+    point_light 1.0 0.22 0.055  15.0  5.8
+    renderable Sphere  1.0 0.22 0.055 1.0  0.25 0.0 5.0 0.0  0.0
+  end
+
+  object "Point Light"
+    position 0.0 1.9 1.55
+    rotation 0.0 0.0 0.0
+    scale 0.17 0.17 0.17
+    point_light 0.055 0.42 1.0  17.0  6.2
+    renderable Sphere  0.055 0.42 1.0 1.0  0.25 0.0 5.0 0.0  0.0
+  end
+
+  object "Point Light"
+    position 2.2 1.65 0.25
+    rotation 0.0 0.0 0.0
+    scale 0.17 0.17 0.17
+    point_light 1.0 0.045 0.28  15.0  5.8
+    renderable Sphere  1.0 0.045 0.28 1.0  0.25 0.0 5.0 0.0  0.0
+  end
+end

@@ -1,9 +1,15 @@
 #include "Scene.h"
 
 #include <algorithm>
+#include <atomic>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
-#include <atomic>
+
+#ifndef FCENGINE_SCENE_DIR
+#define FCENGINE_SCENE_DIR "Assets/Scene"
+#endif
 
 namespace { std::atomic<uint64_t> nextGameObjectId{1}; }
 
@@ -145,53 +151,152 @@ namespace FcEngine::Core
 		}
 	}
 
+	namespace
+	{
+		bool TryParseModelId(const std::string& token, ModelId& outModel)
+		{
+			if (token == "Cube") { outModel = ModelId::Cube; return true; }
+			if (token == "Sphere") { outModel = ModelId::Sphere; return true; }
+			if (token == "Cylinder") { outModel = ModelId::Cylinder; return true; }
+			return false;
+		}
+
+		bool ReadVector3(std::istringstream& stream, FMath::Vector3& outVec)
+		{
+			return static_cast<bool>(stream >> outVec.x >> outVec.y >> outVec.z);
+		}
+
+		bool ReadVector4(std::istringstream& stream, FMath::Vector4& outVec)
+		{
+			return static_cast<bool>(stream >> outVec.x >> outVec.y >> outVec.z >> outVec.w);
+		}
+
+		bool ReadQuotedOrToken(std::istringstream& stream, std::string& outName)
+		{
+			stream >> std::ws;
+			if (stream.peek() == '"')
+			{
+				stream.get();
+				if (!std::getline(stream, outName, '"'))
+					return false;
+				return !outName.empty();
+			}
+			return static_cast<bool>(stream >> outName) && !outName.empty();
+		}
+	}
+
+	bool LoadSceneFromFile(const std::string& filePath, Scene& outScene)
+	{
+		std::ifstream file(filePath);
+		if (!file)
+			return false;
+
+		Scene loaded;
+		std::vector<std::unique_ptr<GameObject>> objectStack;
+		std::string line;
+
+		while (std::getline(file, line))
+		{
+			if (!line.empty() && line.back() == '\r')
+				line.pop_back();
+
+			std::istringstream stream(line);
+			std::string keyword;
+			if (!(stream >> keyword) || keyword[0] == '#')
+				continue;
+
+			if (keyword == "key_light")
+			{
+				if (!ReadVector4(stream, loaded.keyLightDirectionIntensity) ||
+					!ReadVector4(stream, loaded.keyLightColor))
+					return false;
+			}
+			else if (keyword == "fill_light")
+			{
+				if (!ReadVector4(stream, loaded.fillLightDirectionIntensity) ||
+					!ReadVector4(stream, loaded.fillLightColor))
+					return false;
+			}
+			else if (keyword == "object")
+			{
+				std::string name;
+				if (!ReadQuotedOrToken(stream, name))
+					return false;
+				objectStack.push_back(std::make_unique<GameObject>(std::move(name)));
+			}
+			else if (keyword == "end")
+			{
+				if (objectStack.empty())
+					return false;
+				std::unique_ptr<GameObject> completed = std::move(objectStack.back());
+				objectStack.pop_back();
+				if (objectStack.empty())
+					loaded.AddRoot(std::move(completed));
+				else
+					objectStack.back()->AddChild(std::move(completed));
+			}
+			else if (objectStack.empty())
+			{
+				return false;
+			}
+			else if (keyword == "position")
+			{
+				if (!ReadVector3(stream, objectStack.back()->transform.position))
+					return false;
+			}
+			else if (keyword == "rotation")
+			{
+				if (!ReadVector3(stream, objectStack.back()->transform.rotation))
+					return false;
+			}
+			else if (keyword == "scale")
+			{
+				if (!ReadVector3(stream, objectStack.back()->transform.scale))
+					return false;
+			}
+			else if (keyword == "renderable")
+			{
+				std::string modelToken;
+				ModelId model = ModelId::Cube;
+				FMath::Vector4 tint{};
+				FMath::Vector4 material{};
+				float rotationSpeed = 0.0f;
+				if (!(stream >> modelToken) || !TryParseModelId(modelToken, model) ||
+					!ReadVector4(stream, tint) || !ReadVector4(stream, material))
+					return false;
+				stream >> rotationSpeed;
+				objectStack.back()->SetRenderable(model, tint, material, rotationSpeed);
+			}
+			else if (keyword == "point_light")
+			{
+				FMath::Vector3 color{};
+				float intensity = 0.0f;
+				float radius = 0.0f;
+				if (!ReadVector3(stream, color) || !(stream >> intensity >> radius))
+					return false;
+				objectStack.back()->SetPointLight(color, intensity, radius);
+			}
+			else
+			{
+				return false;
+			}
+		}
+
+		if (!objectStack.empty())
+			return false;
+
+		outScene = std::move(loaded);
+		return true;
+	}
+
 	Scene CreateDefaultScene()
 	{
 		Scene scene;
-		scene.keyLightDirectionIntensity = { -0.45f, 0.82f, -0.35f, 0.58f };
-		scene.keyLightColor = { 1.0f, 0.92f, 0.80f, 1.0f };
-		scene.fillLightDirectionIntensity = { 0.65f, 0.35f, 0.55f, 0.16f };
-		scene.fillLightColor = { 0.52f, 0.72f, 1.0f, 1.0f };
-		const PointLight pointLights[] =
+		const std::string path = std::string(FCENGINE_SCENE_DIR) + "/Demo.scene";
+		if (!LoadSceneFromFile(path, scene))
 		{
-			{ { -2.2f, 1.65f, 0.25f }, { 1.0f, 0.22f, 0.055f }, 15.0f, 5.8f },
-			{ { 0.0f, 1.9f, 1.55f }, { 0.055f, 0.42f, 1.0f }, 17.0f, 6.2f },
-			{ { 2.2f, 1.65f, 0.25f }, { 1.0f, 0.045f, 0.28f }, 15.0f, 5.8f }
-		};
-
-		std::unique_ptr<GameObject> sceneRoot(new GameObject("Scene Root"));
-		std::unique_ptr<GameObject> cube(new GameObject("Blue Cube"));
-		cube->transform.position = { -2.2f, -0.55f, 0.0f };
-		cube->transform.scale = { 1.2f, 1.2f, 1.2f };
-		cube->SetRenderable(ModelId::Cube, { 0.28f, 0.58f, 1.0f, 1.0f }, { 0.24f, 0.22f, 0.0f, 0.0f }, 0.22f);
-		sceneRoot->AddChild(std::move(cube));
-
-		std::unique_ptr<GameObject> sphere(new GameObject("Amber Sphere"));
-		sphere->transform.position = { 0.0f, -0.05f, 0.0f };
-		sphere->transform.scale = { 1.1f, 1.1f, 1.1f };
-		sphere->SetRenderable(ModelId::Sphere, { 1.0f, 0.34f, 0.12f, 1.0f }, { 0.32f, 0.08f, 0.0f, 0.0f }, -0.16f);
-		sceneRoot->AddChild(std::move(sphere));
-
-		std::unique_ptr<GameObject> cylinder(new GameObject("Teal Cylinder"));
-		cylinder->transform.position = { 2.2f, -0.45f, 0.0f };
-		cylinder->transform.scale = { 1.0f, 1.4f, 1.0f };
-		cylinder->SetRenderable(ModelId::Cylinder, { 0.28f, 0.92f, 0.72f, 1.0f }, { 0.20f, 0.52f, 0.0f, 0.0f }, 0.18f);
-		sceneRoot->AddChild(std::move(cylinder));
-
-		for (const PointLight& light : pointLights)
-		{
-			std::unique_ptr<GameObject> lightMarker(new GameObject("Point Light"));
-			lightMarker->transform.position = light.position;
-			lightMarker->transform.scale = { 0.17f, 0.17f, 0.17f };
-			lightMarker->SetPointLight(light.color, light.intensity, light.radius);
-			lightMarker->SetRenderable(
-				ModelId::Sphere,
-				{ light.color.x, light.color.y, light.color.z, 1.0f },
-				{ 0.25f, 0.0f, 5.0f, 0.0f });
-			sceneRoot->AddChild(std::move(lightMarker));
+			throw std::runtime_error("Failed to load shared scene asset: " + path);
 		}
-
-		scene.AddRoot(std::move(sceneRoot));
 		return scene;
 	}
 }
