@@ -66,6 +66,11 @@ if(APPLE)
   target_link_libraries(imgui PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 endif()
 
+add_library(FcEditorUI STATIC "FcEditor/EditorUI.cpp" "FcEditor/EditorUI.h")
+target_include_directories(FcEditorUI PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/FcEditor")
+target_link_libraries(FcEditorUI PUBLIC imgui)
+target_compile_features(FcEditorUI PUBLIC cxx_std_20)
+
 if(WIN32)
   FetchContent_Declare(DirectX-Headers
     GIT_REPOSITORY https://github.com/microsoft/DirectX-Headers.git
@@ -105,7 +110,7 @@ if(WIN32)
 endif()
 add_subdirectory ("FcEditor")
 
-set_target_properties(FcEditor imgui PROPERTIES
+set_target_properties(FcEditor FcEditorUI imgui PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 if(WIN32)

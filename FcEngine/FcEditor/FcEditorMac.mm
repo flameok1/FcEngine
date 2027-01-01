@@ -4,6 +4,7 @@
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_metal.h>
+#include "EditorUI.h"
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
@@ -78,12 +79,14 @@ int main()
             ImGui_ImplMetal_NewFrame(renderPass);
             ImGui_ImplGlfw_NewFrame();
             ImGui::NewFrame();
-            ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);
-            ImGui::Begin("FcEngine Status");
-            ImGui::TextUnformatted("macOS editor shell");
-            ImGui::TextUnformatted("UI renderer: Metal");
-            ImGui::TextWrapped("The scene renderer is not yet available on macOS.");
-            ImGui::End();
+            static bool isPlaying = false;
+            FcEditor::EditorFrameInfo editorFrame;
+            editorFrame.backendName = "Metal UI / renderer placeholder";
+            editorFrame.deviceName = device.name.UTF8String;
+            editorFrame.isPlaying = &isPlaying;
+            editorFrame.fps = ImGui::GetIO().Framerate;
+            editorFrame.sceneRendererAvailable = false;
+            FcEditor::DrawEditorUI(editorFrame);
             ImGui::Render();
 
             id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];

@@ -25,6 +25,7 @@ target_include_directories(FcEngine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(FcEngine PUBLIC
   imgui
   PRIVATE
+  FcEditorUI
   Microsoft::DirectX-Headers
   d3d12
   dxgi
