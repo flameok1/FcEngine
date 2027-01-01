@@ -38,6 +38,7 @@ int main()
             const auto capabilities=renderer->GetCapabilities(); FcEditor::EditorFrameInfo frame; frame.backendName=capabilities.backendName.c_str();frame.deviceName=capabilities.deviceName.c_str();frame.rayTracingStatus=capabilities.rayTracingStatus.c_str();
             bool isPlaying=renderSettings.mode==FcEngine::Rendering::EngineMode::Play; frame.isPlaying=&isPlaying;
             frame.sceneRendererAvailable=true;auto viewport=renderer->GetViewportTextureHandle();frame.viewportTextureToken=viewport.token;frame.viewportWidth=renderer->GetViewportWidth();frame.viewportHeight=renderer->GetViewportHeight();frame.fps=ImGui::GetIO().Framerate;
+            frame.scene=&scene;
             frame.resizeViewport=[&renderer](uint32_t w,uint32_t h){renderer->ResizeViewport(w,h);};
             input.allowCameraControl=FcEditor::DrawEditorUI(frame);
             camera.Update(input,dt);

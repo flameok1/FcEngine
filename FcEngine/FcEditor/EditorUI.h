@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include "../FcEngine/Core/Scene.h"
 
 namespace FcEditor
 {
@@ -20,6 +21,7 @@ namespace FcEditor
         uint32_t viewportHeight = 0;
         float fps = 0.0f;
         bool sceneRendererAvailable = false;
+        const FcEngine::Core::Scene* scene = nullptr;
         std::function<void(uint32_t, uint32_t)> resizeViewport;
     };
 

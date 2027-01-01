@@ -113,6 +113,7 @@ namespace FcEngine
             editorFrame.viewportHeight = renderer->GetViewportHeight();
             editorFrame.fps = ImGui::GetIO().Framerate;
             editorFrame.sceneRendererAvailable = true;
+            editorFrame.scene = &scene;
             editorFrame.resizeViewport = [&](uint32_t width, uint32_t height)
             {
                 renderer->ResizeViewport(width, height);
