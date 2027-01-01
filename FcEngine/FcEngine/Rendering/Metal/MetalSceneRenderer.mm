@@ -32,8 +32,10 @@ vertex O scene_vertex(V v [[stage_in]], constant U& u [[buffer(1)]]) {
 }
 fragment float4 scene_fragment(O i [[stage_in]], constant U& u [[buffer(1)]]) {
  float3 n=normalize(i.normal); float3 kd=max(u.key.xyz,0.0); float3 fd=max(u.fill.xyz,0.0);
- float3 c=i.tint.rgb*(0.22+u.keyColor.rgb*u.key.w*max(dot(n,normalize(-kd)),0.0)+u.fillColor.rgb*u.fill.w*max(dot(n,normalize(-fd)),0.0));
- for(uint p=0;p<3;p++){ float3 delta=u.pointPosition[p].xyz-i.world; float distance=length(delta); float falloff=saturate(1.0-distance/max(u.pointColor[p].w,0.001)); float lambert=max(dot(n,normalize(delta)),0.0); c+=i.tint.rgb*u.pointColor[p].rgb*(u.pointPosition[p].w*lambert*falloff*falloff*0.035); }
+ float3 c=i.tint.rgb*0.075;
+ c+=i.tint.rgb*u.keyColor.rgb*u.key.w*max(dot(n,normalize(kd)),0.0);
+ c+=i.tint.rgb*u.fillColor.rgb*u.fill.w*max(dot(n,normalize(fd)),0.0);
+ for(uint p=0;p<3;p++){ float3 delta=u.pointPosition[p].xyz-i.world; float distance=length(delta); float falloff=saturate(1.0-distance/max(u.pointColor[p].w,0.001)); float attenuation=falloff*falloff/(1.0+0.12*distance*distance); float lambert=max(dot(n,normalize(delta)),0.0); c+=i.tint.rgb*u.pointColor[p].rgb*(u.pointPosition[p].w*lambert*attenuation); }
  if (abs(i.world.y+1.15)<0.035) { float2 g=abs(fract(i.world.xz)-0.5)/fwidth(i.world.xz); float line=1.0-min(min(g.x,g.y),1.0); c=mix(c,float3(0.20,0.23,0.27),line*0.7); }
  c=c/(c+0.75); c=pow(max(c,0.0),float3(1.0/2.2)); return float4(c,i.tint.a);
 }
