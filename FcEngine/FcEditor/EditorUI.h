@@ -5,6 +5,8 @@
 
 namespace FcEditor
 {
+    void ConfigureImGuiLayout();
+
     struct EditorFrameInfo
     {
         const char* backendName = "Unknown";

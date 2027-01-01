@@ -48,6 +48,7 @@ namespace FcEngine
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
+        FcEditor::ConfigureImGuiLayout();
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         ImGui::StyleColorsDark();

@@ -68,6 +68,7 @@ endif()
 
 add_library(FcEditorUI STATIC "FcEditor/EditorUI.cpp" "FcEditor/EditorUI.h")
 target_include_directories(FcEditorUI PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/FcEditor")
+target_compile_definitions(FcEditorUI PRIVATE FCEDITOR_LAYOUT_FILE=\"${CMAKE_CURRENT_SOURCE_DIR}/imgui.ini\")
 target_link_libraries(FcEditorUI PUBLIC imgui)
 target_compile_features(FcEditorUI PUBLIC cxx_std_20)
 
