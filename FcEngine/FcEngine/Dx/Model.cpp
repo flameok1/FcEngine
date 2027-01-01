@@ -4,11 +4,11 @@
 #include <fstream>
 #include <sstream>
 
-using namespace DirectX;
+using FMath::Vector3; using FMath::Vector4;
 
 namespace FDX
 {
-	bool LoadObjMesh(const std::wstring& filePath, const XMFLOAT4& color, MeshData& outMesh)
+	bool LoadObjMesh(const std::string& filePath, const Vector4& color, MeshData& outMesh)
 	{
 		std::ifstream file(filePath);
 		if (!file)
@@ -16,8 +16,8 @@ namespace FDX
 			return false;
 		}
 
-		std::vector<XMFLOAT3> positions;
-		std::vector<XMFLOAT3> facePositions;
+		std::vector<Vector3> positions;
+		std::vector<Vector3> facePositions;
 		std::string line;
 		while (std::getline(file, line))
 		{
@@ -61,15 +61,12 @@ namespace FDX
 		outMesh.vertices.reserve(facePositions.size());
 		for (size_t i = 0; i + 2 < facePositions.size(); i += 3)
 		{
-			XMVECTOR a = XMLoadFloat3(&facePositions[i]);
-			XMVECTOR b = XMLoadFloat3(&facePositions[i + 1]);
-			XMVECTOR c = XMLoadFloat3(&facePositions[i + 2]);
-			XMVECTOR faceNormal = XMVectorNegate(XMVector3Normalize(XMVector3Cross(
-				XMVectorSubtract(b, a),
-				XMVectorSubtract(c, a))));
-
-			XMFLOAT3 faceNormalFloat;
-			XMStoreFloat3(&faceNormalFloat, faceNormal);
+            const Vector3 a=facePositions[i], b=facePositions[i+1], c=facePositions[i+2];
+            const float nx=-((b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y));
+            const float ny=-((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z));
+            const float nz=-((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));
+            const float length=std::sqrt(nx*nx+ny*ny+nz*nz);
+            const Vector3 faceNormalFloat{nx/length,ny/length,nz/length};
 			outMesh.vertices.push_back({ facePositions[i], color, faceNormalFloat });
 			outMesh.vertices.push_back({ facePositions[i + 1], color, faceNormalFloat });
 			outMesh.vertices.push_back({ facePositions[i + 2], color, faceNormalFloat });
@@ -81,24 +78,24 @@ namespace FDX
 	MeshData CreateSphereMesh(uint32_t stacks, uint32_t slices)
 	{
 		MeshData mesh;
-		const XMFLOAT4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const Vector4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
 		mesh.vertices.reserve(static_cast<size_t>(stacks) * slices * 6);
 
 		auto MakeVertex = [&](float theta, float phi)
 		{
 			const float sinTheta = sinf(theta);
-			XMFLOAT3 normal = { sinTheta * cosf(phi), cosf(theta), sinTheta * sinf(phi) };
+			Vector3 normal = { sinTheta * cosf(phi), cosf(theta), sinTheta * sinf(phi) };
 			return SceneVertex{ normal, color, normal };
 		};
 
 		for (uint32_t stack = 0; stack < stacks; ++stack)
 		{
-			const float theta0 = XM_PI * static_cast<float>(stack) / stacks;
-			const float theta1 = XM_PI * static_cast<float>(stack + 1) / stacks;
+			const float theta0 = 3.14159265358979323846f * static_cast<float>(stack) / stacks;
+			const float theta1 = 3.14159265358979323846f * static_cast<float>(stack + 1) / stacks;
 			for (uint32_t slice = 0; slice < slices; ++slice)
 			{
-				const float phi0 = XM_2PI * static_cast<float>(slice) / slices;
-				const float phi1 = XM_2PI * static_cast<float>(slice + 1) / slices;
+				const float phi0 = 6.28318530717958647692f * static_cast<float>(slice) / slices;
+				const float phi1 = 6.28318530717958647692f * static_cast<float>(slice + 1) / slices;
 				const SceneVertex topLeft = MakeVertex(theta0, phi0);
 				const SceneVertex bottomLeft = MakeVertex(theta1, phi0);
 				const SceneVertex topRight = MakeVertex(theta0, phi1);
@@ -113,21 +110,21 @@ namespace FDX
 	MeshData CreateCylinderMesh(uint32_t slices)
 	{
 		MeshData mesh;
-		const XMFLOAT4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const Vector4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
 		mesh.vertices.reserve(static_cast<size_t>(slices) * 12);
 
-		auto MakeVertex = [&](float angle, float y, const XMFLOAT3& normal)
+		auto MakeVertex = [&](float angle, float y, const Vector3& normal)
 		{
-			XMFLOAT3 position = { 0.5f * cosf(angle), y, 0.5f * sinf(angle) };
+			Vector3 position = { 0.5f * cosf(angle), y, 0.5f * sinf(angle) };
 			return SceneVertex{ position, color, normal };
 		};
 
 		for (uint32_t slice = 0; slice < slices; ++slice)
 		{
-			const float angle0 = XM_2PI * static_cast<float>(slice) / slices;
-			const float angle1 = XM_2PI * static_cast<float>(slice + 1) / slices;
-			const XMFLOAT3 normal0 = { cosf(angle0), 0.0f, sinf(angle0) };
-			const XMFLOAT3 normal1 = { cosf(angle1), 0.0f, sinf(angle1) };
+			const float angle0 = 6.28318530717958647692f * static_cast<float>(slice) / slices;
+			const float angle1 = 6.28318530717958647692f * static_cast<float>(slice + 1) / slices;
+			const Vector3 normal0 = { cosf(angle0), 0.0f, sinf(angle0) };
+			const Vector3 normal1 = { cosf(angle1), 0.0f, sinf(angle1) };
 			const SceneVertex bottom0 = MakeVertex(angle0, -0.5f, normal0);
 			const SceneVertex top0 = MakeVertex(angle0, 0.5f, normal0);
 			const SceneVertex bottom1 = MakeVertex(angle1, -0.5f, normal1);
@@ -148,7 +145,7 @@ namespace FDX
 		MeshData mesh;
 		const float majorRadius = 0.72f;
 		const float minorRadius = 0.20f;
-		const XMFLOAT4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const Vector4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
 		mesh.vertices.reserve(static_cast<size_t>(majorSegments) * minorSegments * 6);
 
 		auto MakeVertex = [&](float majorAngle, float minorAngle)
@@ -157,8 +154,8 @@ namespace FDX
 			const float sinMajor = sinf(majorAngle);
 			const float cosMinor = cosf(minorAngle);
 			const float sinMinor = sinf(minorAngle);
-			const XMFLOAT3 normal = { cosMinor * cosMajor, cosMinor * sinMajor, sinMinor };
-			const XMFLOAT3 position = {
+			const Vector3 normal = { cosMinor * cosMajor, cosMinor * sinMajor, sinMinor };
+			const Vector3 position = {
 				(majorRadius + minorRadius * cosMinor) * cosMajor,
 				(majorRadius + minorRadius * cosMinor) * sinMajor,
 				minorRadius * sinMinor
@@ -168,12 +165,12 @@ namespace FDX
 
 		for (uint32_t major = 0; major < majorSegments; ++major)
 		{
-			const float major0 = XM_2PI * static_cast<float>(major) / majorSegments;
-			const float major1 = XM_2PI * static_cast<float>(major + 1) / majorSegments;
+			const float major0 = 6.28318530717958647692f * static_cast<float>(major) / majorSegments;
+			const float major1 = 6.28318530717958647692f * static_cast<float>(major + 1) / majorSegments;
 			for (uint32_t minor = 0; minor < minorSegments; ++minor)
 			{
-				const float minor0 = XM_2PI * static_cast<float>(minor) / minorSegments;
-				const float minor1 = XM_2PI * static_cast<float>(minor + 1) / minorSegments;
+				const float minor0 = 6.28318530717958647692f * static_cast<float>(minor) / minorSegments;
+				const float minor1 = 6.28318530717958647692f * static_cast<float>(minor + 1) / minorSegments;
 				const SceneVertex a = MakeVertex(major0, minor0);
 				const SceneVertex b = MakeVertex(major1, minor0);
 				const SceneVertex c = MakeVertex(major1, minor1);
@@ -188,8 +185,8 @@ namespace FDX
 	MeshData CreateFloorMesh(float halfExtent, float floorHeight)
 	{
 		MeshData mesh;
-		const XMFLOAT4 floorColor = { 0.035f, 0.055f, 0.085f, 1.0f };
-		const XMFLOAT3 floorNormal = { 0.0f, 1.0f, 0.0f };
+		const Vector4 floorColor = { 0.035f, 0.055f, 0.085f, 1.0f };
+		const Vector3 floorNormal = { 0.0f, 1.0f, 0.0f };
 		mesh.vertices =
 		{
 			{ { -halfExtent, floorHeight, -halfExtent }, floorColor, floorNormal },

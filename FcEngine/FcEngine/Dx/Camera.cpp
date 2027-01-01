@@ -3,57 +3,31 @@
 #include <algorithm>
 #include <cmath>
 
-using namespace DirectX;
-
 namespace FDX
 {
     void Camera::Update(const FcEngine::InputState& input, float deltaSeconds)
     {
-        if (!input.allowCameraControl)
-        {
-            return;
-        }
-
+        if (!input.allowCameraControl) return;
         if (input.rightMouseDown)
         {
             yaw += input.mouseDeltaX * lookSensitivity;
-            pitch -= input.mouseDeltaY * lookSensitivity;
-            pitch = (std::max)(-XM_PIDIV2 + 0.01f, (std::min)(XM_PIDIV2 - 0.01f, pitch));
+            pitch = (std::max)(-1.5607963f, (std::min)(1.5607963f, pitch - input.mouseDeltaY * lookSensitivity));
         }
-
-        const float forwardInput = (input.forward ? 1.0f : 0.0f) - (input.backward ? 1.0f : 0.0f);
-        const float rightInput = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
-        const float upInput = (input.up ? 1.0f : 0.0f) - (input.down ? 1.0f : 0.0f);
-
-        XMVECTOR movement = XMVectorSet(
-            sinf(yaw) * forwardInput + cosf(yaw) * rightInput,
-            upInput,
-            cosf(yaw) * forwardInput - sinf(yaw) * rightInput,
-            0.0f);
-
-        if (XMVectorGetX(XMVector3LengthSq(movement)) > 0.0f)
-        {
-            movement = XMVector3Normalize(movement);
-            XMVECTOR pos = XMLoadFloat3(&position);
-            pos = XMVectorAdd(pos, XMVectorScale(movement, moveSpeed * deltaSeconds));
-            XMStoreFloat3(&position, pos);
-        }
+        const float f=(input.forward?1.f:0.f)-(input.backward?1.f:0.f);
+        const float r=(input.right?1.f:0.f)-(input.left?1.f:0.f);
+        const float u=(input.up?1.f:0.f)-(input.down?1.f:0.f);
+        float x=std::sin(yaw)*f+std::cos(yaw)*r, y=u, z=std::cos(yaw)*f-std::sin(yaw)*r;
+        const float length=std::sqrt(x*x+y*y+z*z);
+        if (length>0) { const float scale=moveSpeed*deltaSeconds/length; position.x+=x*scale; position.y+=y*scale; position.z+=z*scale; }
     }
 
-    XMMATRIX Camera::GetViewMatrix() const
+    FMath::Matrix4 Camera::GetViewMatrix() const
     {
-        const XMVECTOR pos = XMLoadFloat3(&position);
-        const XMVECTOR forward = XMVectorSet(
-            sinf(yaw) * cosf(pitch),
-            sinf(pitch),
-            cosf(yaw) * cosf(pitch),
-            0.0f);
-        return XMMatrixLookToLH(pos, forward, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
+        return FMath::LookToLH(position, {std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)}, {0,1,0});
     }
 
-    XMMATRIX Camera::GetProjectionMatrix(float aspectRatio) const
+    FMath::Matrix4 Camera::GetProjectionMatrix(float aspectRatio) const
     {
-        const float safeAspect = aspectRatio > 0.0f ? aspectRatio : 1.0f;
-        return XMMatrixPerspectiveFovLH(fovY, safeAspect, nearZ, farZ);
+        return FMath::PerspectiveFovLH(fovY, aspectRatio > 0 ? aspectRatio : 1.0f, nearZ, farZ);
     }
 }

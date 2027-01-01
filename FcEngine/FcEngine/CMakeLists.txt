@@ -3,6 +3,7 @@ add_library(FcEngine SHARED
   "FcEngine.cpp"
   "FcEngine.h"
   "InputState.h"
+  "Math/Math.h"
   "FWin/FWin32App.cpp"
   "FWin/FWin32App.h"
   "Dx/Camera.cpp"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <DirectXMath.h>
+#include "../Math/Math.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -9,9 +9,9 @@ namespace FDX
 {
 	struct SceneVertex
 	{
-		DirectX::XMFLOAT3 position;
-		DirectX::XMFLOAT4 color;
-		DirectX::XMFLOAT3 normal;
+		FMath::Vector3 position;
+		FMath::Vector4 color;
+		FMath::Vector3 normal;
 	};
 
 	struct MeshData
@@ -20,7 +20,7 @@ namespace FDX
 		std::vector<uint32_t> indices;
 	};
 
-	bool LoadObjMesh(const std::wstring& filePath, const DirectX::XMFLOAT4& color, MeshData& outMesh);
+	bool LoadObjMesh(const std::string& filePath, const FMath::Vector4& color, MeshData& outMesh);
 	MeshData CreateSphereMesh(uint32_t stacks = 24, uint32_t slices = 48);
 	MeshData CreateCylinderMesh(uint32_t slices = 48);
 	MeshData CreateTorusMesh(uint32_t majorSegments = 48, uint32_t minorSegments = 16);

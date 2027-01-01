@@ -2,6 +2,8 @@
 #include <imgui.h>
 #include <imgui_impl_dx12.h>
 #include <algorithm>
+#include <cstring>
+#include <filesystem>
 #include <cstdio>
 
 using namespace DirectX;
@@ -392,7 +394,7 @@ namespace FDX
 
         MeshData cubeMesh;
         const std::wstring cubePath = GetExecutableDirectory() + L"Assets\\Models\\cube.obj";
-        if (!LoadObjMesh(cubePath, { 1.0f, 1.0f, 1.0f, 1.0f }, cubeMesh))
+        if (!LoadObjMesh(std::filesystem::path(cubePath).string(), { 1.0f, 1.0f, 1.0f, 1.0f }, cubeMesh))
         {
             ThrowIfFailed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
         }
@@ -615,10 +617,10 @@ namespace FDX
             std::vector<PointLight> pointLights;
             scene.CollectPointLights(pointLights, elapsedSeconds);
             *m_mappedLightConstants = {};
-            m_mappedLightConstants->keyLightDirectionIntensity = scene.keyLightDirectionIntensity;
-            m_mappedLightConstants->keyLightColor = scene.keyLightColor;
-            m_mappedLightConstants->fillLightDirectionIntensity = scene.fillLightDirectionIntensity;
-            m_mappedLightConstants->fillLightColor = scene.fillLightColor;
+            m_mappedLightConstants->keyLightDirectionIntensity = XMFLOAT4(scene.keyLightDirectionIntensity.x, scene.keyLightDirectionIntensity.y, scene.keyLightDirectionIntensity.z, scene.keyLightDirectionIntensity.w);
+            m_mappedLightConstants->keyLightColor = XMFLOAT4(scene.keyLightColor.x, scene.keyLightColor.y, scene.keyLightColor.z, scene.keyLightColor.w);
+            m_mappedLightConstants->fillLightDirectionIntensity = XMFLOAT4(scene.fillLightDirectionIntensity.x, scene.fillLightDirectionIntensity.y, scene.fillLightDirectionIntensity.z, scene.fillLightDirectionIntensity.w);
+            m_mappedLightConstants->fillLightColor = XMFLOAT4(scene.fillLightColor.x, scene.fillLightColor.y, scene.fillLightColor.z, scene.fillLightColor.w);
             const size_t lightCount = (std::min)(pointLights.size(), static_cast<size_t>(3));
             for (size_t i = 0; i < lightCount; ++i)
             {
@@ -654,8 +656,9 @@ namespace FDX
         m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
         const float viewportAspect = static_cast<float>(m_viewportWidth) / static_cast<float>(m_viewportHeight);
-        const XMMATRIX view = camera.GetViewMatrix();
-        const XMMATRIX projection = camera.GetProjectionMatrix(viewportAspect);
+        auto ToDxMatrix = [](const FMath::Matrix4& value) { XMFLOAT4X4 m; std::memcpy(&m, value.m.data(), sizeof(m)); return XMLoadFloat4x4(&m); };
+        const XMMATRIX view = ToDxMatrix(camera.GetViewMatrix());
+        const XMMATRIX projection = ToDxMatrix(camera.GetProjectionMatrix(viewportAspect));
 
         RenderQueue renderQueue;
         scene.Render(renderQueue, elapsedSeconds);
@@ -672,7 +675,7 @@ namespace FDX
                 previousModelIndex = modelIndex;
             }
 
-            const XMMATRIX world = XMLoadFloat4x4(&item.world);
+            const XMMATRIX world = ToDxMatrix(item.world);
             XMFLOAT4X4 worldViewProjection;
             XMStoreFloat4x4(&worldViewProjection, XMMatrixTranspose(world * view * projection));
             XMFLOAT4X4 worldMatrix;
@@ -694,8 +697,8 @@ namespace FDX
                 worldMatrix,
                 normalMatrix,
                 XMFLOAT4(camera.position.x, camera.position.y, camera.position.z, 1.0f),
-                item.tint,
-                item.material
+                XMFLOAT4(item.tint.x, item.tint.y, item.tint.z, item.tint.w),
+                XMFLOAT4(item.material.x, item.material.y, item.material.z, item.material.w)
             };
             m_commandList->SetGraphicsRoot32BitConstants(0, 60, &constants, 0);
             m_commandList->DrawInstanced(model.vertexCount, 1, 0, 0);

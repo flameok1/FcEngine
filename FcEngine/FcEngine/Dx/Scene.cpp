@@ -3,13 +3,14 @@
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
+#include <atomic>
 
-using namespace DirectX;
+namespace { std::atomic<uint64_t> nextGameObjectId{1}; }
 
 namespace FDX
 {
-	GameObject::GameObject(std::wstring name)
-		: m_name(std::move(name))
+	GameObject::GameObject(std::string name)
+		: m_id(nextGameObjectId++), m_name(std::move(name))
 	{
 		if (m_name.empty())
 		{
@@ -19,8 +20,8 @@ namespace FDX
 
 	void GameObject::SetRenderable(
 		ModelId model,
-		const XMFLOAT4& tint,
-		const XMFLOAT4& material,
+		const FMath::Vector4& tint,
+		const FMath::Vector4& material,
 		float rotationSpeed)
 	{
 		if (static_cast<unsigned int>(model) >= static_cast<unsigned int>(ModelId::Count))
@@ -35,7 +36,7 @@ namespace FDX
 		m_hasRenderable = true;
 	}
 
-	void GameObject::SetPointLight(const XMFLOAT3& color, float intensity, float radius)
+	void GameObject::SetPointLight(const FMath::Vector3& color, float intensity, float radius)
 	{
 		m_pointLight.color = color;
 		m_pointLight.intensity = intensity;
@@ -54,9 +55,9 @@ namespace FDX
 		return *m_children.back();
 	}
 
-	void GameObject::Render(RenderQueue& queue, const XMMATRIX& parentWorld, float elapsedSeconds) const
+	void GameObject::Render(RenderQueue& queue, const FMath::Matrix4& parentWorld, float elapsedSeconds) const
 	{
-		const XMMATRIX world = GetWorldMatrix(parentWorld, elapsedSeconds);
+		const FMath::Matrix4 world = GetWorldMatrix(parentWorld, elapsedSeconds);
 
 		if (m_hasRenderable)
 		{
@@ -64,7 +65,7 @@ namespace FDX
 			item.model = m_model;
 			item.tint = m_tint;
 			item.material = m_material;
-			XMStoreFloat4x4(&item.world, world);
+			item.world = world;
 			queue.items.push_back(item);
 		}
 
@@ -76,16 +77,14 @@ namespace FDX
 
 	void GameObject::CollectPointLights(
 		std::vector<PointLight>& lights,
-		const XMMATRIX& parentWorld,
+		const FMath::Matrix4& parentWorld,
 		float elapsedSeconds) const
 	{
-		const XMMATRIX world = GetWorldMatrix(parentWorld, elapsedSeconds);
+		const FMath::Matrix4 world = GetWorldMatrix(parentWorld, elapsedSeconds);
 		if (m_hasPointLight)
 		{
 			PointLight light = m_pointLight;
-			XMFLOAT4X4 worldMatrix;
-			XMStoreFloat4x4(&worldMatrix, world);
-			light.position = { worldMatrix._41, worldMatrix._42, worldMatrix._43 };
+			light.position = { world.m[12], world.m[13], world.m[14] };
 			lights.push_back(light);
 		}
 
@@ -95,19 +94,15 @@ namespace FDX
 		}
 	}
 
-	XMMATRIX GameObject::GetWorldMatrix(const XMMATRIX& parentWorld, float elapsedSeconds) const
+	FMath::Matrix4 GameObject::GetWorldMatrix(const FMath::Matrix4& parentWorld, float elapsedSeconds) const
 	{
-		const XMVECTOR scale = XMVectorSet(transform.scale.x, transform.scale.y, transform.scale.z, 0.0f);
-		const XMVECTOR translation = XMVectorSet(transform.position.x, transform.position.y, transform.position.z, 0.0f);
-		const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(
-			transform.rotation.x,
-			transform.rotation.y + elapsedSeconds * m_rotationSpeed,
-			transform.rotation.z);
-		return XMMatrixScalingFromVector(scale) * rotation *
-			XMMatrixTranslationFromVector(translation) * parentWorld;
-	}
+        const auto rotation = FMath::RotationRollPitchYaw(transform.rotation.x,
+            transform.rotation.y + elapsedSeconds * m_rotationSpeed, transform.rotation.z);
+        return FMath::Multiply(FMath::Multiply(FMath::Multiply(FMath::Scaling(transform.scale), rotation),
+            FMath::Translation(transform.position)), parentWorld);
+    }
 
-	const std::wstring& GameObject::GetName() const
+	const std::string& GameObject::GetName() const
 	{
 		return m_name;
 	}
@@ -122,7 +117,7 @@ namespace FDX
 
 	void Scene::Render(RenderQueue& queue, float elapsedSeconds) const
 	{
-		const XMMATRIX identity = XMMatrixIdentity();
+		const FMath::Matrix4 identity = FMath::Identity();
 		for (const std::unique_ptr<GameObject>& root : m_rootObjects)
 		{
 			root->Render(queue, identity, elapsedSeconds);
@@ -143,7 +138,7 @@ namespace FDX
 	void Scene::CollectPointLights(std::vector<PointLight>& lights, float elapsedSeconds) const
 	{
 		lights.clear();
-		const XMMATRIX identity = XMMatrixIdentity();
+		const FMath::Matrix4 identity = FMath::Identity();
 		for (const std::unique_ptr<GameObject>& root : m_rootObjects)
 		{
 			root->CollectPointLights(lights, identity, elapsedSeconds);
@@ -164,26 +159,26 @@ namespace FDX
 			{ { 2.2f, 1.65f, 0.25f }, { 1.0f, 0.045f, 0.28f }, 15.0f, 5.8f }
 		};
 
-		std::unique_ptr<GameObject> sceneRoot(new GameObject(L"Scene Root"));
-		std::unique_ptr<GameObject> cube(new GameObject(L"Blue Cube"));
+		std::unique_ptr<GameObject> sceneRoot(new GameObject("Scene Root"));
+		std::unique_ptr<GameObject> cube(new GameObject("Blue Cube"));
 		cube->transform.position = { -2.2f, -0.55f, 0.0f };
 		cube->transform.scale = { 1.2f, 1.2f, 1.2f };
 		cube->SetRenderable(ModelId::Cube, { 0.28f, 0.58f, 1.0f, 1.0f }, { 0.24f, 0.22f, 0.0f, 0.0f }, 0.22f);
 		sceneRoot->AddChild(std::move(cube));
 
-		std::unique_ptr<GameObject> sphere(new GameObject(L"Amber Sphere"));
+		std::unique_ptr<GameObject> sphere(new GameObject("Amber Sphere"));
 		sphere->transform.position = { 0.0f, -0.05f, 0.0f };
 		sphere->transform.scale = { 1.1f, 1.1f, 1.1f };
 		sphere->SetRenderable(ModelId::Sphere, { 1.0f, 0.34f, 0.12f, 1.0f }, { 0.32f, 0.08f, 0.0f, 0.0f }, -0.16f);
 		sceneRoot->AddChild(std::move(sphere));
 
-		std::unique_ptr<GameObject> cylinder(new GameObject(L"Teal Cylinder"));
+		std::unique_ptr<GameObject> cylinder(new GameObject("Teal Cylinder"));
 		cylinder->transform.position = { 2.2f, -0.45f, 0.0f };
 		cylinder->transform.scale = { 1.0f, 1.4f, 1.0f };
 		cylinder->SetRenderable(ModelId::Cylinder, { 0.28f, 0.92f, 0.72f, 1.0f }, { 0.20f, 0.52f, 0.0f, 0.0f }, 0.18f);
 		sceneRoot->AddChild(std::move(cylinder));
 
-		std::unique_ptr<GameObject> torus(new GameObject(L"Blue Torus"));
+		std::unique_ptr<GameObject> torus(new GameObject("Blue Torus"));
 		torus->transform.position = { 0.0f, 0.15f, 2.25f };
 		torus->transform.scale = { 1.15f, 1.15f, 1.15f };
 		torus->SetRenderable(ModelId::Torus, { 0.32f, 0.56f, 1.0f, 1.0f }, { 0.16f, 0.72f, 0.0f, 0.0f }, 0.12f);
@@ -191,7 +186,7 @@ namespace FDX
 
 		for (const PointLight& light : pointLights)
 		{
-			std::unique_ptr<GameObject> lightMarker(new GameObject(L"Point Light"));
+			std::unique_ptr<GameObject> lightMarker(new GameObject("Point Light"));
 			lightMarker->transform.position = light.position;
 			lightMarker->transform.scale = { 0.17f, 0.17f, 0.17f };
 			lightMarker->SetPointLight(light.color, light.intensity, light.radius);
@@ -202,7 +197,7 @@ namespace FDX
 			sceneRoot->AddChild(std::move(lightMarker));
 		}
 
-		std::unique_ptr<GameObject> floor(new GameObject(L"Floor"));
+		std::unique_ptr<GameObject> floor(new GameObject("Floor"));
 		floor->SetRenderable(ModelId::Floor, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.82f, 0.0f, 0.0f, 0.0f });
 		sceneRoot->AddChild(std::move(floor));
 		scene.AddRoot(std::move(sceneRoot));
