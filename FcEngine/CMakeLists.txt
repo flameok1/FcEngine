@@ -11,6 +11,10 @@ endif()
 
 project ("FcEngine" LANGUAGES CXX)
 
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -37,7 +41,7 @@ if(WIN32)
   list(APPEND IMGUI_SOURCES
     "${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp")
-else()
+elseif(APPLE)
   FetchContent_Declare(glfw
     GIT_REPOSITORY https://github.com/glfw/glfw.git
     GIT_TAG 3.4
@@ -46,8 +50,10 @@ else()
   FetchContent_MakeAvailable(glfw)
   list(APPEND IMGUI_SOURCES
     "${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp"
-    "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp")
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm")
   set(IMGUI_GLFW_TARGET glfw)
+else()
+  message(FATAL_ERROR "FcEngine supports Windows (Direct3D 12) and macOS (Metal) only.")
 endif()
 
 add_library(imgui STATIC ${IMGUI_SOURCES})
@@ -55,6 +61,9 @@ target_include_directories(imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DI
 target_compile_features(imgui PUBLIC cxx_std_20)
 if(IMGUI_GLFW_TARGET)
   target_link_libraries(imgui PRIVATE ${IMGUI_GLFW_TARGET})
+endif()
+if(APPLE)
+  target_link_libraries(imgui PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 endif()
 
 if(WIN32)
