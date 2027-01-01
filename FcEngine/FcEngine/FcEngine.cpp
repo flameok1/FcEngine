@@ -113,7 +113,8 @@ namespace FcEngine
             editorFrame.supportsRayTracing = capabilities.supportsRayTracing;
             editorFrame.rayTracingActive = &renderSettings.rayTracingActive;
             editorFrame.isPlaying = &isPlaying;
-            editorFrame.viewportTexture = renderer->GetViewportTextureHandle();
+            const FDX::ViewportImageHandle viewportImage = renderer->GetViewportTextureHandle();
+            editorFrame.viewportTextureToken = viewportImage.token;
             editorFrame.viewportWidth = renderer->GetViewportWidth();
             editorFrame.viewportHeight = renderer->GetViewportHeight();
             editorFrame.fps = ImGui::GetIO().Framerate;

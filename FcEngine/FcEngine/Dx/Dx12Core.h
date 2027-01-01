@@ -63,7 +63,7 @@ namespace FDX
 		void RenderUI(ImDrawData* drawData) override;
 		void EndFrame() override;
 
-		void* GetViewportTextureHandle() const override;
+		ViewportImageHandle GetViewportTextureHandle() const override;
 		uint32_t GetViewportWidth() const override { return m_viewportWidth; }
 		uint32_t GetViewportHeight() const override { return m_viewportHeight; }
 		BackendCapabilities GetCapabilities() const override { return m_capabilities; }
@@ -117,6 +117,7 @@ namespace FDX
 		D3D12_RESOURCE_STATES m_viewportResourceState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 		uint32_t m_viewportWidth = 0;
 		uint32_t m_viewportHeight = 0;
+		uint64_t m_viewportGeneration = 0;
 
 		ComPtr<ID3D12Resource> m_lightConstantsBuffer;
 		SceneLightConstants* m_mappedLightConstants = nullptr;

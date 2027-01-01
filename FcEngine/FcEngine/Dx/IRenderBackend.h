@@ -9,6 +9,16 @@ struct ImDrawData;
 
 namespace FDX
 {
+    // Backend-owned viewport image reference. The token is interpreted only by
+    // the UI renderer adapter; generation changes whenever the image is rebuilt.
+    struct ViewportImageHandle
+    {
+        std::uintptr_t token = 0;
+        uint64_t generation = 0;
+
+        explicit operator bool() const { return token != 0; }
+    };
+
     class IRenderBackend
     {
     public:
@@ -29,7 +39,7 @@ namespace FDX
         virtual void RenderUI(ImDrawData* drawData) = 0;
         virtual void EndFrame() = 0;
 
-        virtual void* GetViewportTextureHandle() const = 0;
+        virtual ViewportImageHandle GetViewportTextureHandle() const = 0;
         virtual uint32_t GetViewportWidth() const = 0;
         virtual uint32_t GetViewportHeight() const = 0;
         virtual BackendCapabilities GetCapabilities() const = 0;

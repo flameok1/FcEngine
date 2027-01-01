@@ -66,8 +66,9 @@ namespace
         {
             return {};
         }
-        std::string result(static_cast<size_t>(sizeNeeded - 1), '\0');
+        std::string result(static_cast<size_t>(sizeNeeded), '\0');
         WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), sizeNeeded, nullptr, nullptr);
+        result.resize(static_cast<size_t>(sizeNeeded - 1));
         return result;
     }
 }
@@ -452,6 +453,7 @@ namespace FDX
 
         m_viewportWidth = width;
         m_viewportHeight = height;
+        ++m_viewportGeneration;
 
         D3D12_CLEAR_VALUE clearValue = {};
         clearValue.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -519,15 +521,11 @@ namespace FDX
             return;
         }
         const UINT64 fenceValue = ++m_fenceValue;
-        if (SUCCEEDED(_commandQueue->Signal(m_fence.Get(), fenceValue)))
+        ThrowIfFailed(_commandQueue->Signal(m_fence.Get(), fenceValue));
+        if (m_fence->GetCompletedValue() < fenceValue)
         {
-            if (m_fence->GetCompletedValue() < fenceValue)
-            {
-                if (SUCCEEDED(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent)))
-                {
-                    WaitForSingleObject(m_fenceEvent, INFINITE);
-                }
-            }
+            ThrowIfFailed(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent));
+            WaitForSingleObject(m_fenceEvent, INFINITE);
         }
     }
 
@@ -768,17 +766,17 @@ namespace FDX
         _frameIndex = _swapChain->GetCurrentBackBufferIndex();
     }
 
-    void* Dx12Core::GetViewportTextureHandle() const
+    ViewportImageHandle Dx12Core::GetViewportTextureHandle() const
     {
-        if (!m_srvHeap)
+        if (!m_srvHeap || !m_viewportColorTexture)
         {
-            return nullptr;
+            return {};
         }
         CD3DX12_GPU_DESCRIPTOR_HANDLE gpuHandle(
             m_srvHeap->GetGPUDescriptorHandleForHeapStart(),
             kViewportSrvIndex,
             m_srvDescriptorSize);
-        return reinterpret_cast<void*>(static_cast<uintptr_t>(gpuHandle.ptr));
+        return { static_cast<uintptr_t>(gpuHandle.ptr), m_viewportGeneration };
     }
 
     bool Dx12Core::InitImGuiBackend()

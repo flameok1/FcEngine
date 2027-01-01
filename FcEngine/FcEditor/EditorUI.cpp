@@ -18,8 +18,8 @@ namespace FcEditor
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         if (frame.resizeViewport && avail.x >= 1.0f && avail.y >= 1.0f)
             frame.resizeViewport(static_cast<uint32_t>(avail.x), static_cast<uint32_t>(avail.y));
-        if (frame.sceneRendererAvailable && frame.viewportTexture && avail.x >= 1.0f && avail.y >= 1.0f)
-            ImGui::Image(reinterpret_cast<ImTextureID>(frame.viewportTexture), avail);
+        if (frame.sceneRendererAvailable && frame.viewportTextureToken != 0 && avail.x >= 1.0f && avail.y >= 1.0f)
+            ImGui::Image((ImTextureID)frame.viewportTextureToken, avail);
         else
             ImGui::TextUnformatted("Scene renderer placeholder");
         allowCameraControl = ImGui::IsWindowHovered() &&

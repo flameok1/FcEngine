@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <string>
 
 namespace FcEditor
 {
@@ -13,7 +12,7 @@ namespace FcEditor
         bool supportsRayTracing = false;
         bool* rayTracingActive = nullptr;
         bool* isPlaying = nullptr;
-        void* viewportTexture = nullptr;
+        std::uintptr_t viewportTextureToken = 0;
         uint32_t viewportWidth = 0;
         uint32_t viewportHeight = 0;
         float fps = 0.0f;
