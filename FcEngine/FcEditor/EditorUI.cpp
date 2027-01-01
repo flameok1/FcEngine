@@ -5,6 +5,13 @@
 
 namespace FcEditor
 {
+    void ConfigureImGuiLayout()
+    {
+#ifdef FCEDITOR_LAYOUT_FILE
+        ImGui::GetIO().IniFilename = FCEDITOR_LAYOUT_FILE;
+#endif
+    }
+
     bool DrawEditorUI(const EditorFrameInfo& frame)
     {
         ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);

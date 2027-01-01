@@ -28,7 +28,7 @@ int main()
         if(!renderer.Initialize(device)){NSLog(@"FcEditor: Metal scene renderer initialization failed; see diagnostic above");glfwDestroyWindow(window);glfwTerminate();return 2;}
         FcEngine::Core::Scene scene=FcEngine::Core::CreateDefaultScene(); FcEngine::Core::Camera camera;
         FcEngine::InputState input{}; bool playing=false; double last=glfwGetTime(), lastMouseX=0,lastMouseY=0;
-        IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable; ImGui::StyleColorsDark();
+        IMGUI_CHECKVERSION(); ImGui::CreateContext(); FcEditor::ConfigureImGuiLayout(); ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable; ImGui::StyleColorsDark();
         ImGui_ImplGlfw_InitForOther(window,true); ImGui_ImplMetal_Init(device);
         while(!glfwWindowShouldClose(window)){
             glfwPollEvents(); int fw=0,fh=0; glfwGetFramebufferSize(window,&fw,&fh); if(fw<=0||fh<=0)continue;
