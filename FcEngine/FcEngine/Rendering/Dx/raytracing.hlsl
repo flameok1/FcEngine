@@ -38,6 +38,19 @@ cbuffer FrameConstants : register(b0)
 
 cbuffer HitConstants : register(b1) { uint g_itemIndex; };
 
+float ShadowVisibility(float3 position, float3 normal, float3 direction, float maxDistance)
+{
+    RayDesc ray;
+    ray.Origin = position + normal * 0.004;
+    ray.Direction = direction;
+    ray.TMin = 0.001;
+    ray.TMax = maxDistance;
+    ShadowPayload shadow;
+    shadow.blocked = 0;
+    TraceRay(gScene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xff, 1, 2, 1, ray, shadow);
+    return shadow.blocked == 0 ? 1.0 : 0.0;
+}
+
 [shader("raygeneration")]
 void RayGen()
 {
@@ -101,21 +114,10 @@ void ClosestHit(inout RayPayload payload, BuiltInTriangleIntersectionAttributes 
     float3 color = base * 0.075;
     float3 keyDirection = normalize(g_keyDirectionIntensity.xyz);
     float3 fillDirection = normalize(g_fillDirectionIntensity.xyz);
-    float keyVisibility = 1.0;
-    if (payload.depth == 0)
-    {
-        RayDesc shadowRay;
-        shadowRay.Origin = position + normal * 0.003;
-        shadowRay.Direction = keyDirection;
-        shadowRay.TMin = 0.001;
-        shadowRay.TMax = 1000.0;
-        ShadowPayload shadow;
-        shadow.blocked = 0;
-        TraceRay(gScene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xff, 1, 2, 1, shadowRay, shadow);
-        keyVisibility = shadow.blocked == 0 ? 1.0 : 0.18;
-    }
+    float keyVisibility = payload.depth == 0 ? ShadowVisibility(position, normal, keyDirection, 1000.0) : 1.0;
+    float fillVisibility = payload.depth == 0 ? ShadowVisibility(position, normal, fillDirection, 1000.0) : 1.0;
     color += base * g_keyColor.rgb * max(dot(normal, keyDirection), 0.0) * g_keyDirectionIntensity.w * keyVisibility;
-    color += base * g_fillColor.rgb * max(dot(normal, fillDirection), 0.0) * g_fillDirectionIntensity.w;
+    color += base * g_fillColor.rgb * max(dot(normal, fillDirection), 0.0) * g_fillDirectionIntensity.w * fillVisibility;
     float3 keyHalf = normalize(keyDirection + viewDirection);
     color += f0 * g_keyColor.rgb * pow(max(dot(normal, keyHalf), 0.0), lerp(128.0, 8.0, roughness * roughness)) * g_keyDirectionIntensity.w * keyVisibility;
     [unroll]
@@ -126,10 +128,11 @@ void ClosestHit(inout RayPayload payload, BuiltInTriangleIntersectionAttributes 
         float3 direction = delta / max(distanceToLight, 0.001);
         float falloff = saturate(1.0 - distanceToLight / max(g_pointColorRadius[i].w, 0.001));
         float attenuation = falloff * falloff / (1.0 + 0.12 * distanceToLight * distanceToLight);
+        float visibility = payload.depth == 0 ? ShadowVisibility(position, normal, direction, max(distanceToLight - 0.006, 0.001)) : 1.0;
         float3 halfVector = normalize(direction + viewDirection);
         float specular = pow(max(dot(normal, halfVector), 0.0), lerp(128.0, 8.0, roughness * roughness));
         color += (base * (1.0 - metallic) * max(dot(normal, direction), 0.0) + f0 * specular)
-               * g_pointColorRadius[i].rgb * g_pointPositionIntensity[i].w * attenuation;
+               * g_pointColorRadius[i].rgb * g_pointPositionIntensity[i].w * attenuation * visibility;
     }
     color += base * item.material.z;
     if (payload.depth == 0 && metallic > 0.15)
