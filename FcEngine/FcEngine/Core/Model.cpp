@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <numbers>
+#include <sstream>
+#include <utility>
 
 namespace FcEngine::Core
 {
@@ -11,6 +14,80 @@ namespace FcEngine::Core
 		constexpr FMath::Vector4 kDefaultColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 		constexpr float kPi = std::numbers::pi_v<float>;
 		constexpr float kTwoPi = 2.0f * kPi;
+	}
+
+	bool LoadObjMesh(const std::string& filePath, const FMath::Vector4& color, MeshData& outMesh)
+	{
+		std::ifstream file(filePath);
+		if (!file)
+			return false;
+
+		std::vector<FMath::Vector3> positions;
+		std::vector<std::array<uint32_t, 3>> triangles;
+		std::string line;
+		while (std::getline(file, line))
+		{
+			std::istringstream stream(line);
+			std::string prefix;
+			stream >> prefix;
+			if (prefix == "v")
+			{
+				FMath::Vector3 position{};
+				if (!(stream >> position.x >> position.y >> position.z))
+					return false;
+				positions.push_back(position);
+			}
+			else if (prefix == "f")
+			{
+				std::vector<uint32_t> face;
+				std::string token;
+				while (stream >> token)
+				{
+					const size_t slash = token.find('/');
+					const std::string positionIndex = token.substr(0, slash);
+					if (positionIndex.empty())
+						return false;
+					int index = 0;
+					try { index = std::stoi(positionIndex); }
+					catch (...) { return false; }
+					const int resolved = index > 0
+						? index - 1
+						: static_cast<int>(positions.size()) + index;
+					if (resolved < 0 || static_cast<size_t>(resolved) >= positions.size())
+						return false;
+					face.push_back(static_cast<uint32_t>(resolved));
+				}
+				if (face.size() < 3)
+					return false;
+				for (size_t i = 1; i + 1 < face.size(); ++i)
+					triangles.push_back({ face[0], face[i], face[i + 1] });
+			}
+		}
+
+		MeshData loaded;
+		loaded.vertices.reserve(triangles.size() * 3);
+		for (const auto& triangle : triangles)
+		{
+			const auto& a = positions[triangle[0]];
+			const auto& b = positions[triangle[1]];
+			const auto& c = positions[triangle[2]];
+			const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+			const float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+			const float nx = uz * vy - uy * vz;
+			const float ny = ux * vz - uz * vx;
+			const float nz = uy * vx - ux * vy;
+			const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+			if (length <= 1e-8f)
+				return false;
+			const FMath::Vector3 normal{ nx / length, ny / length, nz / length };
+			loaded.vertices.push_back({ a, color, normal });
+			loaded.vertices.push_back({ b, color, normal });
+			loaded.vertices.push_back({ c, color, normal });
+		}
+		if (loaded.vertices.empty())
+			return false;
+		outMesh = std::move(loaded);
+		return true;
 	}
 
 	MeshData CreateCubeMesh()

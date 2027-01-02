@@ -8,6 +8,13 @@ object "Scene Root"
   rotation 0.0 0.0 0.0
   scale 1.0 1.0 1.0
 
+  object "Floor"
+    position 0.0 -1.15 0.0
+    rotation 0.0 0.0 0.0
+    scale 36.0 1.0 36.0
+    renderable Plane  0.035 0.055 0.085 1.0  0.55 0.05 0.0 0.0  0.0
+  end
+
   object "Blue Cube"
     position -2.2 -0.55 0.0
     rotation 0.0 0.0 0.0
@@ -18,7 +25,7 @@ object "Scene Root"
   object "Amber Sphere"
     position 0.0 -0.05 0.0
     rotation 0.0 0.0 0.0
-    scale 1.1 1.1 1.1
+    scale 2.2 2.2 2.2
     renderable Sphere  1.0 0.34 0.12 1.0  0.32 0.08 0.0 0.0  -0.16
   end
 
@@ -29,10 +36,17 @@ object "Scene Root"
     renderable Cylinder  0.28 0.92 0.72 1.0  0.20 0.52 0.0 0.0  0.18
   end
 
+  object "Silver Torus"
+    position 0.65 0.25 1.75
+    rotation 0.0 0.95 0.0
+    scale 1.84 1.84 1.84
+    renderable Torus  0.72 0.80 0.96 1.0  0.16 0.62 0.0 0.0  0.26
+  end
+
   object "Point Light"
     position -2.2 1.65 0.25
     rotation 0.0 0.0 0.0
-    scale 0.17 0.17 0.17
+    scale 0.34 0.34 0.34
     point_light 1.0 0.22 0.055  15.0  5.8
     renderable Sphere  1.0 0.22 0.055 1.0  0.25 0.0 5.0 0.0  0.0
   end
@@ -40,7 +54,7 @@ object "Scene Root"
   object "Point Light"
     position 0.0 1.9 1.55
     rotation 0.0 0.0 0.0
-    scale 0.17 0.17 0.17
+    scale 0.34 0.34 0.34
     point_light 0.055 0.42 1.0  17.0  6.2
     renderable Sphere  0.055 0.42 1.0 1.0  0.25 0.0 5.0 0.0  0.0
   end
@@ -48,7 +62,7 @@ object "Scene Root"
   object "Point Light"
     position 2.2 1.65 0.25
     rotation 0.0 0.0 0.0
-    scale 0.17 0.17 0.17
+    scale 0.34 0.34 0.34
     point_light 1.0 0.045 0.28  15.0  5.8
     renderable Sphere  1.0 0.045 0.28 1.0  0.25 0.0 5.0 0.0  0.0
   end

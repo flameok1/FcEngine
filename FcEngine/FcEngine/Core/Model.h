@@ -32,6 +32,7 @@ namespace FcEngine::Core
 		std::vector<uint32_t> indices;
 	};
 
+	bool LoadObjMesh(const std::string& filePath, const FMath::Vector4& color, MeshData& outMesh);
 	MeshData CreateCubeMesh();
 	MeshData CreateSphereMesh(uint32_t stacks = 32, uint32_t slices = 64);
 	MeshData CreateCylinderMesh(uint32_t slices = 64);

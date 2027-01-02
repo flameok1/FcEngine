@@ -72,14 +72,14 @@ float4 PSMain(PSInput input) : SV_TARGET
 {
     float3 normal = normalize(input.normal);
     float3 baseColor = input.color.rgb * g_baseColorTint.rgb;
-    if (input.color.r < 0.05f)
+    if (baseColor.r < 0.05f)
     {
         float2 gridCell = abs(frac(input.worldPosition.xz) - 0.5f);
         float gridWidth = max(max(fwidth(input.worldPosition.x), fwidth(input.worldPosition.z)), 0.012f);
         float gridLine = 1.0f - smoothstep(gridWidth, gridWidth * 1.8f, min(gridCell.x, gridCell.y));
         float axisX = 1.0f - smoothstep(0.025f, 0.055f, abs(input.worldPosition.x));
         float axisZ = 1.0f - smoothstep(0.025f, 0.055f, abs(input.worldPosition.z));
-        baseColor = input.color.rgb + gridLine * float3(0.055f, 0.09f, 0.13f);
+        baseColor = baseColor + gridLine * float3(0.055f, 0.09f, 0.13f);
         baseColor = lerp(baseColor, float3(0.12f, 0.34f, 0.48f), max(axisX, axisZ) * 0.8f);
         float fog = saturate(length(input.worldPosition.xz) / 22.0f);
         baseColor = lerp(baseColor, float3(0.025f, 0.04f, 0.07f), fog * 0.75f);
