@@ -158,6 +158,8 @@ namespace FcEngine::Core
 			if (token == "Cube") { outModel = ModelId::Cube; return true; }
 			if (token == "Sphere") { outModel = ModelId::Sphere; return true; }
 			if (token == "Cylinder") { outModel = ModelId::Cylinder; return true; }
+			if (token == "Plane") { outModel = ModelId::Plane; return true; }
+			if (token == "Torus") { outModel = ModelId::Torus; return true; }
 			return false;
 		}
 
