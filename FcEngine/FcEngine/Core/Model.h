@@ -14,6 +14,8 @@ namespace FcEngine::Core
 		Cube,
 		Sphere,
 		Cylinder,
+		Plane,
+		Torus,
 		Count
 	};
 
@@ -31,6 +33,11 @@ namespace FcEngine::Core
 	};
 
 	bool LoadObjMesh(const std::string& filePath, const FMath::Vector4& color, MeshData& outMesh);
+	MeshData CreateCubeMesh();
+	MeshData CreateSphereMesh(uint32_t stacks = 32, uint32_t slices = 64);
+	MeshData CreateCylinderMesh(uint32_t slices = 64);
+	MeshData CreatePlaneMesh();
+	MeshData CreateTorusMesh(uint32_t majorSegments = 48, uint32_t minorSegments = 24);
 	using BuiltinMeshArray = std::array<MeshData, static_cast<size_t>(ModelId::Count)>;
 	BuiltinMeshArray CreateBuiltinMeshes();
 }

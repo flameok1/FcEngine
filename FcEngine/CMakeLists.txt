@@ -116,7 +116,6 @@ set_target_properties(FcEditor FcEditorUI imgui PROPERTIES
 )
 if(WIN32)
   target_compile_definitions(FcEngine PRIVATE
-    FCENGINE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets/Models"
     FCENGINE_SCENE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets/Scene")
   set_target_properties(FcEngine PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
