@@ -1,16 +1,21 @@
 # Project Context
 - Platforms: Windows 11 and macOS, C++20; DirectX 12 on Windows and Metal on macOS.
-- Build System: CMake, Windows SDK
+- Build System: CMake (+ Ninja); Windows SDK / DX12 / DXC on Windows, Apple SDK / Metal / Objective-C++ (`.mm`) / GLFW or Cocoa on macOS (do not link OpenGL).
+- Keep the Windows build and default scene working at every milestone.
 
-# Architecture
-- Maintain one shared copy of engine and project data. Do not duplicate scene, game-object, camera, render-settings, or mesh-generation data in platform-specific code.
-- Put shared data and behavior in the common `FcEngine/Core` and `FcEngine/Rendering` layers. All platform code must read and update this data through those shared layers; platform backends must not keep separate authoritative copies.
-- At startup, select and initialize the backend for the current platform (DirectX 12 on Windows, Metal on macOS). Route rendering through `FcEngine::Rendering::IRenderer`; platform code must not bypass this interface.
-- Each platform backend is responsible for supporting the shared rendering interface and presenting the shared scene data with its native graphics API. Keep platform-specific implementation in renderer backends and native window/input integration.
-- Use the same shared scene and mesh data and preserve the same edit/play behavior on every platform.
+# Architecture & Intermediate Layer
+- **Single Shared Copy of Intermediate Layer & Assets**: Maintain one shared copy of engine data, editor UI, and resource/asset data files. Never duplicate scene, game-object, camera, render-settings, mesh-generation, editor panel logic, or asset/resource files per platform.
+- **Platform-Specific Asset Settings via Metadata**: When an asset or resource requires platform-specific settings (e.g., import/compression/backend options), store those settings in companion `.meta` files or custom sidecar metadata alongside the single shared asset rather than maintaining separate copies of the resource.
+- **Shared Core & Rendering Contract**: Put shared CPU data and platform-independent logic in `FcEngine/Core` (`Scene`, `GameObject`, `Camera`, `MeshData`, `Math`) and shared UI in `FcEditor/EditorUI`. Route all rendering through `FcEngine::Rendering::IRenderer`; platform backends must not bypass this interface or keep separate authoritative copies of scene/editor state.
+- **Strict Header Isolation**: Common headers (`FcEngine/Core/`, `FcEngine/Rendering/IRenderer.h`, `FcEngine/Rendering/RenderSettings.h`, `FcEditor/EditorUI.h`) must never expose `d3d12.h`, `DirectXMath` (`XMFLOAT*`, `XMMATRIX`), Metal/Objective-C types, Win32 handles (`HINSTANCE`, `WCHAR`, `HWND`), or ImGui backend headers.
+- **Math & Coordinate Conventions**: Use the platform-independent math types in `FcEngine/Core/Math.h` for `Transform`, `Camera`, `Scene`, `RenderQueue`, and `Light`. Preserve the existing left-handed coordinate system, angle units, perspective depth range, and transform semantics across all platforms; do not alter coordinate conventions for Metal/GLM.
+- **Assets & Paths**: Use UTF-8 relative paths or asset IDs in shared/core APIs; never require `std::wstring` in cross-platform interfaces. Keep OS file opening and path resolution in the platform/asset layer.
+- **CPU/GPU Resource Separation & Viewport Handles**: `Model` / `MeshData` holds CPU-side vertex/index/material data only; each renderer backend privately owns its GPU buffers, textures, and pipelines. Expose viewport outputs through explicit backend-owned viewport image handles (with resize GPU synchronization), never opaque `void*`, `GLuint`, `ImTextureID`, or raw DX12 descriptors.
+- **Shared EditorUI & Unified Input**: `FcEditor/EditorUI` owns all editor panels (DockSpace, Toolbar, Hierarchy, Scene/Game View, Inspector, Console) and Edit/Play UI state. Platform entrypoints (`FcEditor/FcEditor.cpp`, `FcEditor/FcEditorMac.mm`, `FcEngine/FWin`) are thin window/input/backend adapters that translate OS events into `FcEngine::InputState`.
+- **Paired Raster Shaders**: Maintain paired HLSL (`FcEngine/Rendering/Dx/`) and MSL (`FcEngine/Rendering/Metal/`) raster shaders from the same behavioral spec, keeping constant buffer layouts, matrix conventions, lighting, and tone mapping/gamma consistent.
+- **Capabilities & DXR / Ray Tracing**: Report backend capabilities through `IRenderer` / `RenderSettings`. Edit mode always uses rasterization; Play mode enables DXR on DX12 when hardware supports it and falls back cleanly to rasterization on unsupported Windows hardware and on Metal (`supportsRayTracing = false`). Keep DXR (BLAS/TLAS, RTPSO/SBT, `DispatchRays()`, `lib_6_3` HLSL via DXC) strictly inside `FcEngine/Rendering/Dx/`.
 
 # Coding Guidelines
-- Always use `Microsoft::WRL::ComPtr` for DirectX COM objects; never use raw pointers for resource ownership.
-- Wrap DirectX API calls returning `HRESULT` with the project's `ThrowIfFailed()` macro.
-- Use `DirectXMath` (`XMFLOAT3`, `XMMATRIX`) for math operations and follow row-major/column-major conventions used in existing shaders.
+- **Windows DX12 (`FcEngine/Rendering/Dx/`)**: Always use `Microsoft::WRL::ComPtr` for DirectX COM objects (never raw pointers for ownership), wrap `HRESULT` API calls with `ThrowIfFailed()`, and confine `DirectXMath` (`XMFLOAT3`, `XMMATRIX`) conversions/packing strictly to the DX12 renderer boundary following existing shader row-major/column-major conventions.
+- **macOS Metal (`FcEngine/Rendering/Metal/`, `.mm`)**: Follow consistent, explicit Objective-C ARC / resource ownership rules, keeping Metal/Objective-C types strictly inside the Metal renderer and macOS platform adapters.
 - Keep changes minimal and strictly scoped to the requested code block or function.
